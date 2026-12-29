@@ -85,20 +85,21 @@ func Apply(category string, aiClaims []ai.Claim) (string, []Claim) {
 		if c.Source != SourceVisible && c.Source != SourceInferred {
 			continue
 		}
-		if c.Value == "" {
+		value := strings.TrimSpace(c.Value)
+		if value == "" {
 			continue
 		}
-		if containsForbiddenPhrase(c.Value) {
+		if containsForbiddenPhrase(value) {
 			continue
 		}
 
+		evidence := normalizeEvidence(c.Evidence)
 		source := c.Source
-		if source == SourceVisible && !hasEvidence(c.Evidence) {
+		if source == SourceVisible && evidence == nil {
 			source = SourceInferred
 		}
 
-		value := c.Value
-		kept = append(kept, Claim{Field: c.Field, Value: &value, Source: source, Evidence: c.Evidence})
+		kept = append(kept, Claim{Field: c.Field, Value: &value, Source: source, Evidence: evidence})
 	}
 
 	result := dedupClaims(kept)
@@ -116,8 +117,12 @@ func Apply(category string, aiClaims []ai.Claim) (string, []Claim) {
 	return category, result
 }
 
-func hasEvidence(evidence *string) bool {
-	return evidence != nil && strings.TrimSpace(*evidence) != ""
+// normalizeEvidence คืน nil ถ้า evidence ว่างหรือมีแต่ช่องว่าง ไม่งั้นคืนค่าเดิม (ไม่ trim)
+func normalizeEvidence(evidence *string) *string {
+	if evidence == nil || strings.TrimSpace(*evidence) == "" {
+		return nil
+	}
+	return evidence
 }
 
 func containsForbiddenPhrase(value string) bool {

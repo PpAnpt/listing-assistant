@@ -98,7 +98,63 @@ func TestApply(t *testing.T) {
 			wantCategory: "other",
 			want: []Claim{
 				{Field: "item_type", Value: strPtr("Phone"), Source: "inferred", Evidence: nil},
-				{Field: "brand", Value: strPtr("Acme"), Source: "inferred", Evidence: strPtr("  ")},
+				{Field: "brand", Value: strPtr("Acme"), Source: "inferred", Evidence: nil},
+				{Field: "working_condition", Value: nil, Source: "unknown", Evidence: nil},
+				{Field: "age", Value: nil, Source: "unknown", Evidence: nil},
+				{Field: "authenticity", Value: nil, Source: "unknown", Evidence: nil},
+			},
+		},
+		{
+			name:     "value is trimmed before checking empty and before storing",
+			category: "other",
+			claims: []ai.Claim{
+				{Field: "item_type", Value: "  Phone  ", Source: "visible", Evidence: strPtr("x")},
+			},
+			wantCategory: "other",
+			want: []Claim{
+				{Field: "item_type", Value: strPtr("Phone"), Source: "visible", Evidence: strPtr("x")},
+				{Field: "working_condition", Value: nil, Source: "unknown", Evidence: nil},
+				{Field: "age", Value: nil, Source: "unknown", Evidence: nil},
+				{Field: "authenticity", Value: nil, Source: "unknown", Evidence: nil},
+			},
+		},
+		{
+			name:     "whitespace-only value is discarded like empty",
+			category: "other",
+			claims: []ai.Claim{
+				{Field: "item_type", Value: "   ", Source: "visible", Evidence: strPtr("x")},
+			},
+			wantCategory: "other",
+			want: []Claim{
+				{Field: "item_type", Value: nil, Source: "unknown", Evidence: nil},
+				{Field: "working_condition", Value: nil, Source: "unknown", Evidence: nil},
+				{Field: "age", Value: nil, Source: "unknown", Evidence: nil},
+				{Field: "authenticity", Value: nil, Source: "unknown", Evidence: nil},
+			},
+		},
+		{
+			name:     "empty-string evidence becomes nil",
+			category: "other",
+			claims: []ai.Claim{
+				{Field: "item_type", Value: "Phone", Source: "inferred", Evidence: strPtr("")},
+			},
+			wantCategory: "other",
+			want: []Claim{
+				{Field: "item_type", Value: strPtr("Phone"), Source: "inferred", Evidence: nil},
+				{Field: "working_condition", Value: nil, Source: "unknown", Evidence: nil},
+				{Field: "age", Value: nil, Source: "unknown", Evidence: nil},
+				{Field: "authenticity", Value: nil, Source: "unknown", Evidence: nil},
+			},
+		},
+		{
+			name:     "whitespace-only evidence becomes nil and downgrades visible to inferred",
+			category: "other",
+			claims: []ai.Claim{
+				{Field: "item_type", Value: "Phone", Source: "visible", Evidence: strPtr("   ")},
+			},
+			wantCategory: "other",
+			want: []Claim{
+				{Field: "item_type", Value: strPtr("Phone"), Source: "inferred", Evidence: nil},
 				{Field: "working_condition", Value: nil, Source: "unknown", Evidence: nil},
 				{Field: "age", Value: nil, Source: "unknown", Evidence: nil},
 				{Field: "authenticity", Value: nil, Source: "unknown", Evidence: nil},
