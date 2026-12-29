@@ -1,5 +1,5 @@
-// Package listing มีโครงสร้างข้อมูล Listing/Claim ของ API และ logic ยืนยันประกาศ (pure, ไม่แตะ DB)
-// ตาม docs/api.md
+// Package listing holds the API's Listing/Claim data structures and the confirm logic (pure, no DB access)
+// per docs/api.md
 package listing
 
 import (
@@ -8,13 +8,13 @@ import (
 	"unicode/utf8"
 )
 
-// สถานะของ Listing
+// Listing statuses
 const (
 	StatusReviewing = "reviewing"
 	StatusConfirmed = "confirmed"
 )
 
-// reviewStatus ของ claim
+// Claim review statuses
 const (
 	ReviewPending  = "pending"
 	ReviewAccepted = "accepted"
@@ -24,7 +24,7 @@ const (
 	ReviewSkipped  = "skipped"
 )
 
-// action ที่ใช้ตอนยืนยันประกาศ
+// Actions used when confirming a listing
 const (
 	ActionAccept  = "accept"
 	ActionEdit    = "edit"
@@ -33,7 +33,7 @@ const (
 	ActionProvide = "provide"
 )
 
-// Listing ตรงกับ docs/api.md หัวข้อ "ข้อมูล"
+// Listing matches the "Data" section of docs/api.md
 type Listing struct {
 	ID          string  `json:"id"`
 	Status      string  `json:"status"`
@@ -44,7 +44,7 @@ type Listing struct {
 	Claims      []Claim `json:"claims"`
 }
 
-// Claim ตรงกับ docs/api.md หัวข้อ "ข้อมูล"
+// Claim matches the "Data" section of docs/api.md
 type Claim struct {
 	ID           string  `json:"id"`
 	Field        string  `json:"field"`
@@ -55,14 +55,14 @@ type Claim struct {
 	ReviewStatus string  `json:"reviewStatus"`
 }
 
-// ConfirmAction คือ 1 รายการใน request ยืนยันประกาศ (docs/api.md หัวข้อ "ยืนยันประกาศ")
+// ConfirmAction is one entry in a confirm-listing request (docs/api.md "Confirming a listing" section)
 type ConfirmAction struct {
 	ID     string
 	Action string
 	Value  string
 }
 
-// ConfirmError คือ error ตอนยืนยันประกาศที่ map เข้ารหัสใน docs/api.md ได้ตรง ๆ
+// ConfirmError is a confirm-time error that maps directly onto a docs/api.md error code
 type ConfirmError struct {
 	Code    string
 	Message string
@@ -74,8 +74,8 @@ func newConfirmError(code, message string) *ConfirmError {
 	return &ConfirmError{Code: code, Message: message}
 }
 
-// ResolveConfirm ตรวจและ apply action ของทุก claim ตามกฎใน docs/api.md หัวข้อ "ยืนยันประกาศ"
-// claims ต้องเป็น claims ของ listing เดียวกันทั้งหมด (ยังไม่ confirm) เรียงตาม position
+// ResolveConfirm validates and applies the action for every claim per the rules in the docs/api.md
+// "Confirming a listing" section. claims must all belong to the same (not yet confirmed) listing, ordered by position.
 func ResolveConfirm(claims []Claim, actions []ConfirmAction) ([]Claim, error) {
 	result := make([]Claim, len(claims))
 	copy(result, claims)
@@ -164,7 +164,7 @@ func invalidAction(a ConfirmAction) error {
 	return newConfirmError("invalid_action", fmt.Sprintf("action %q is not valid for claim %q", a.Action, a.ID))
 }
 
-// trimmedValue ตัดช่องว่างหัวท้าย แล้วเช็กว่ายาว 1-200 ตัวอักษร (นับเป็น rune)
+// trimmedValue trims leading/trailing whitespace, then checks the length is 1-200 characters (counted as runes)
 func trimmedValue(raw string) (string, error) {
 	v := strings.TrimSpace(raw)
 	n := utf8.RuneCountInString(v)
@@ -183,7 +183,7 @@ func itemTypeResolved(claims []Claim) bool {
 	return false
 }
 
-// isConfirmedValue บอกว่า claim นี้ถูกนำไปใช้ประกอบ title/description ไหม
+// isConfirmedValue reports whether this claim is used when assembling the title/description
 func isConfirmedValue(c Claim) bool {
 	switch c.ReviewStatus {
 	case ReviewAccepted, ReviewEdited, ReviewProvided:
@@ -194,7 +194,7 @@ func isConfirmedValue(c Claim) bool {
 
 var titleFields = []string{"item_type", "brand", "model", "color"}
 
-// BuildTitle ประกอบ title จาก item_type, brand, model, color ที่ accepted/edited/provided คั่นด้วยเว้นวรรค
+// BuildTitle assembles the title from the accepted/edited/provided item_type, brand, model, color, space-separated
 func BuildTitle(claims []Claim) string {
 	byField := make(map[string]Claim, len(claims))
 	for _, c := range claims {
@@ -211,7 +211,7 @@ func BuildTitle(claims []Claim) string {
 	return strings.Join(parts, " ")
 }
 
-// fieldLabels ตาม docs/api.md หัวข้อ "ป้าย"
+// fieldLabels per the "Labels" section of docs/api.md
 var fieldLabels = map[string]string{
 	"item_type":         "Item type",
 	"brand":             "Brand",
@@ -230,7 +230,7 @@ var fieldLabels = map[string]string{
 	"completeness":      "Completeness",
 }
 
-// BuildDescription ประกอบ description บรรทัดละ "ป้าย: ค่า" จาก accepted/edited/provided เท่านั้น เรียงตาม position (ลำดับของ claims)
+// BuildDescription assembles the description, one "Label: value" line per accepted/edited/provided claim only, in claim order (position)
 func BuildDescription(claims []Claim) string {
 	lines := make([]string, 0, len(claims))
 	for _, c := range claims {

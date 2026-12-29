@@ -1,4 +1,4 @@
-// Package ai เรียก AI มาอ่านรูปแล้วตอบ category + claims ดิบ (ยังไม่ผ่านกฎฝั่ง backend)
+// Package ai calls the AI to read an image and return a raw category + claims (not yet run through the backend rules)
 package ai
 
 import (
@@ -13,7 +13,7 @@ import (
 	"google.golang.org/genai"
 )
 
-// Claim คือ claim ดิบที่ AI ตอบมา ก่อนผ่าน internal/rules
+// Claim is a raw claim as returned by the AI, before it goes through internal/rules
 type Claim struct {
 	Field    string
 	Value    string
@@ -21,29 +21,29 @@ type Claim struct {
 	Evidence *string
 }
 
-// DraftResult คือผลจาก Analyzer หนึ่งครั้ง
+// DraftResult is the result of one Analyzer call
 type DraftResult struct {
 	Category string
 	Claims   []Claim
 }
 
-// Analyzer วิเคราะห์รูป 1 รูปแล้วตอบ category + claims ดิบ
+// Analyzer analyzes one image and returns a raw category + claims
 type Analyzer interface {
 	Analyze(ctx context.Context, image []byte, mimeType string) (*DraftResult, error)
 }
 
-// รหัส error ตาม docs/api.md หัวข้อ Errors
+// Error codes per the Errors section of docs/api.md
 const (
 	CodeBadOutput   = "ai_bad_output"
 	CodeUnavailable = "ai_unavailable"
 	CodeTimeout     = "ai_timeout"
 )
 
-// Error คือ error จาก Analyzer ที่ map เข้ารหัสใน docs/api.md ได้ตรง ๆ
+// Error is an Analyzer error that maps directly onto a docs/api.md error code
 type Error struct {
 	Code string
 	Err  error
-	// permanent = true แปลว่าไม่ต้อง retry ต่อ (key/request ผิด หรือ context หลักถูกยกเลิก)
+	// permanent = true means don't retry (bad key/request, or the parent context was canceled)
 	permanent bool
 }
 
@@ -56,10 +56,11 @@ func (e *Error) Error() string {
 
 func (e *Error) Unwrap() error { return e.Err }
 
-// NewFromEnv สร้าง Analyzer ตาม AI_MODE ไม่มี fallback เงียบ ๆ ถ้า AI_MODE ไม่รู้จักหรือ setup ไม่ครบให้ error
+// NewFromEnv creates an Analyzer based on AI_MODE. No silent fallback: an unrecognized AI_MODE or incomplete
+// setup is an error. An unset/empty AI_MODE defaults to mock, matching main.go's own default.
 func NewFromEnv() (Analyzer, error) {
 	switch mode := os.Getenv("AI_MODE"); mode {
-	case "mock":
+	case "mock", "":
 		return NewMockAnalyzer(), nil
 	case "gemini":
 		apiKey := os.Getenv("GEMINI_API_KEY")
@@ -78,7 +79,7 @@ func NewFromEnv() (Analyzer, error) {
 
 // ---- Mock ----
 
-// MockAnalyzer ตอบ claims คงที่ (ตรงกับ docs/fixtures/draft.json) ไม่ยิงเน็ตเลย
+// MockAnalyzer returns fixed claims (matching docs/fixtures/draft.json) and never touches the network
 type MockAnalyzer struct{}
 
 func NewMockAnalyzer() *MockAnalyzer { return &MockAnalyzer{} }
@@ -162,10 +163,10 @@ func responseSchema() map[string]any {
 	}
 }
 
-// generateContentFunc คือลายเซ็นของ client.Models.GenerateContent แยกไว้เพื่อสลับเป็น func ปลอมตอนเทสต์
+// generateContentFunc matches the signature of client.Models.GenerateContent, pulled out so tests can swap in a fake
 type generateContentFunc func(ctx context.Context, model string, contents []*genai.Content, config *genai.GenerateContentConfig) (*genai.GenerateContentResponse, error)
 
-// GeminiAnalyzer เรียก Gemini จริง มี timeout ต่อรอบ และ retry 1 ครั้งถ้าพังแบบ retry ได้
+// GeminiAnalyzer calls the real Gemini API. Each attempt has its own timeout, and it retries once on retryable failures.
 type GeminiAnalyzer struct {
 	model       string
 	callTimeout time.Duration
@@ -187,7 +188,7 @@ func NewGeminiAnalyzer(apiKey, model string) (*GeminiAnalyzer, error) {
 	}, nil
 }
 
-const maxAttempts = 2 // 1 ครั้งแรก + retry 1 ครั้ง
+const maxAttempts = 2 // the first try + 1 retry
 
 func (a *GeminiAnalyzer) Analyze(ctx context.Context, image []byte, mimeType string) (*DraftResult, error) {
 	contents := []*genai.Content{
@@ -230,8 +231,8 @@ func (a *GeminiAnalyzer) attempt(ctx context.Context, contents []*genai.Content,
 	return parseResponse(resp.Text())
 }
 
-// classifyCallErr แปล error จากการเรียก Gemini เป็น ai_bad_output/ai_unavailable/ai_timeout
-// และตัดสินว่า retry ได้ไหม (key/request ผิด หรือ context ถูกยกเลิก = permanent)
+// classifyCallErr translates a Gemini call error into ai_bad_output/ai_unavailable/ai_timeout
+// and decides whether it's retryable (a bad key/request, or a canceled context, is permanent)
 func classifyCallErr(err error) *Error {
 	var apiErr genai.APIError
 	if errors.As(err, &apiErr) {

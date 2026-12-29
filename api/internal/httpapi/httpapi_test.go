@@ -153,9 +153,10 @@ func TestHandleCreateDraft_NotAnImage(t *testing.T) {
 	}
 }
 
-func TestHandleCreateDraft_TooLarge(t *testing.T) {
+func TestHandleCreateDraft_TooLargeForRequest(t *testing.T) {
 	s := NewServer(&fakeStore{}, &fakeAnalyzer{}, "mock", "")
-	big := jpegSignature + strings.Repeat("x", maxUploadBytes+1)
+	// Exceeds even the buffered request cap, so http.MaxBytesReader itself rejects it.
+	big := jpegSignature + strings.Repeat("x", maxRequestBytes+1)
 	body, contentType := multipartImageBody(t, "image", big)
 	req := httptest.NewRequest(http.MethodPost, "/api/drafts", body)
 	req.Header.Set("Content-Type", contentType)
@@ -168,6 +169,49 @@ func TestHandleCreateDraft_TooLarge(t *testing.T) {
 	}
 	if got := decodeError(t, rec).Error.Code; got != "file_too_large" {
 		t.Errorf("code = %q, want file_too_large", got)
+	}
+}
+
+func TestHandleCreateDraft_ImageOverImageLimitButWithinRequestBuffer(t *testing.T) {
+	s := NewServer(&fakeStore{}, &fakeAnalyzer{}, "mock", "")
+	// Over the 5 MB image limit, but still comfortably under maxRequestBytes once multipart
+	// overhead is added, so http.MaxBytesReader lets it through and the explicit image-size
+	// check below has to catch it instead.
+	data := jpegSignature + strings.Repeat("x", maxImageBytes+200*1024)
+	body, contentType := multipartImageBody(t, "image", data)
+	req := httptest.NewRequest(http.MethodPost, "/api/drafts", body)
+	req.Header.Set("Content-Type", contentType)
+	rec := httptest.NewRecorder()
+
+	s.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413, body=%s", rec.Code, rec.Body.String())
+	}
+	if got := decodeError(t, rec).Error.Code; got != "file_too_large" {
+		t.Errorf("code = %q, want file_too_large", got)
+	}
+}
+
+func TestHandleCreateDraft_ImageJustUnderLimitSucceeds(t *testing.T) {
+	analyzer := &fakeAnalyzer{result: &ai.DraftResult{Category: "phone"}}
+	st := &fakeStore{createFn: func(ctx context.Context, category, aiMode string, modelName *string, latencyMs *int, claims []rules.Claim) (*listing.Listing, error) {
+		return &listing.Listing{ID: validUUID, Status: "reviewing", Category: category, AIMode: aiMode}, nil
+	}}
+	s := NewServer(st, analyzer, "mock", "")
+
+	// Just under the 5 MB image limit; multipart overhead alone used to be enough to push a
+	// request like this over a single 5 MB http.MaxBytesReader cap and get it wrongly rejected.
+	data := jpegSignature + strings.Repeat("x", maxImageBytes-1024)
+	body, contentType := multipartImageBody(t, "image", data)
+	req := httptest.NewRequest(http.MethodPost, "/api/drafts", body)
+	req.Header.Set("Content-Type", contentType)
+	rec := httptest.NewRecorder()
+
+	s.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201, body=%s", rec.Code, rec.Body.String())
 	}
 }
 

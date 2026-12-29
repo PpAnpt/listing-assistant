@@ -9,7 +9,7 @@ import (
 
 func strPtr(s string) *string { return &s }
 
-// TestBuildTitleAndDescription_Fixture เทียบกับ docs/fixtures/draft.json + confirm.json ตรง ๆ
+// TestBuildTitleAndDescription_Fixture compares directly against docs/fixtures/draft.json + confirm.json
 func TestBuildTitleAndDescription_Fixture(t *testing.T) {
 	var draft struct {
 		Claims []Claim `json:"claims"`

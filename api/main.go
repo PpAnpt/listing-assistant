@@ -15,7 +15,7 @@ import (
 
 func main() {
 	if err := godotenv.Load("../.env"); err != nil {
-		log.Printf("main: ไม่พบ ../.env ใช้ environment variable ที่มีอยู่แทน: %v", err)
+		log.Printf("main: ../.env not found, falling back to existing environment variables: %v", err)
 	}
 
 	databaseURL := os.Getenv("DATABASE_URL")
@@ -36,12 +36,12 @@ func main() {
 	ctx := context.Background()
 	db, err := store.New(ctx, databaseURL)
 	if err != nil {
-		log.Fatalf("main: เชื่อมต่อฐานข้อมูลไม่สำเร็จ: %v", err)
+		log.Fatalf("main: failed to connect to the database: %v", err)
 	}
 	defer db.Close()
 
 	if err := db.Migrate(ctx); err != nil {
-		log.Fatalf("main: migrate ไม่สำเร็จ: %v (เช็กว่า Postgres พร้อมหรือยัง ลองรัน `docker compose up -d`)", err)
+		log.Fatalf("main: migrate failed: %v (check whether Postgres is up, try `docker compose up -d`)", err)
 	}
 
 	server := httpapi.NewServer(db, analyzer, aiMode, os.Getenv("GEMINI_MODEL"))

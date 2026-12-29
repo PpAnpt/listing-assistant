@@ -1,4 +1,4 @@
-// Package store จัดการ connection pool ของ PostgreSQL, migration, และ query ของ listing/claims
+// Package store manages the PostgreSQL connection pool, migrations, and listing/claims queries
 package store
 
 import (
@@ -39,7 +39,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 	return nil
 }
 
-// Ping ใช้เช็กว่าฐานข้อมูลยังเชื่อมต่อได้ สำหรับ /healthz
+// Ping checks whether the database is still reachable, for /healthz
 func (s *Store) Ping(ctx context.Context) error {
 	return s.Pool.Ping(ctx)
 }
@@ -48,7 +48,7 @@ func (s *Store) Close() {
 	s.Pool.Close()
 }
 
-// CreateListing บันทึก listing ร่างใหม่ + claims ทั้งหมดในธุรกรรมเดียว ไม่เก็บรูป
+// CreateListing saves a new draft listing and all of its claims in a single transaction. No image is ever persisted.
 func (s *Store) CreateListing(ctx context.Context, category, aiMode string, modelName *string, latencyMs *int, claims []rules.Claim) (*listing.Listing, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
@@ -106,7 +106,7 @@ func (s *Store) CreateListing(ctx context.Context, category, aiMode string, mode
 	return result, nil
 }
 
-// GetListing อ่าน listing + claims ตาม id (เรียง claims ตาม position)
+// GetListing reads a listing and its claims by id (claims ordered by position)
 func (s *Store) GetListing(ctx context.Context, id string) (*listing.Listing, error) {
 	var l listing.Listing
 	var finalTitle, finalDescription string
@@ -152,8 +152,8 @@ func (s *Store) GetListing(ctx context.Context, id string) (*listing.Listing, er
 	return &l, nil
 }
 
-// ConfirmListing ล็อก listing ด้วย SELECT ... FOR UPDATE กัน confirm ซ้ำซ้อนกันข้ามคำขอ
-// แล้วตรวจ+apply action ของทุก claim (internal/listing.ResolveConfirm) ก่อนบันทึกผล
+// ConfirmListing locks the listing row with SELECT ... FOR UPDATE to prevent two concurrent confirm requests,
+// then validates and applies every claim's action (internal/listing.ResolveConfirm) before persisting the result
 func (s *Store) ConfirmListing(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction) (title, description string, err error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
