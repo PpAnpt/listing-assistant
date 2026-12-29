@@ -30,6 +30,7 @@ type ListingStore interface {
 	Pinger
 	CreateListing(ctx context.Context, category, aiMode string, modelName *string, latencyMs *int, claims []rules.Claim) (*listing.Listing, error)
 	GetListing(ctx context.Context, id string) (*listing.Listing, error)
+	ConfirmListing(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction) (title, description string, err error)
 }
 
 type Server struct {
@@ -48,6 +49,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
 	mux.HandleFunc("POST /api/drafts", s.handleCreateDraft)
 	mux.HandleFunc("GET /api/listings/{id}", s.handleGetListing)
+	mux.HandleFunc("PUT /api/listings/{id}", s.handleConfirmListing)
 	return mux
 }
 
@@ -196,6 +198,79 @@ func (s *Server) handleGetListing(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, l)
+}
+
+// ---- PUT /api/listings/{id} ----
+
+type confirmRequest struct {
+	SecondsSpent int `json:"secondsSpent"`
+	Claims       []struct {
+		ID     string `json:"id"`
+		Action string `json:"action"`
+		Value  string `json:"value"`
+	} `json:"claims"`
+}
+
+type confirmResponse struct {
+	ID          string `json:"id"`
+	Status      string `json:"status"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+}
+
+func (s *Server) handleConfirmListing(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !uuidPattern.MatchString(id) {
+		writeError(w, http.StatusNotFound, "not_found", "listing not found")
+		return
+	}
+
+	var req confirmRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "malformed request body")
+		return
+	}
+
+	actions := make([]listing.ConfirmAction, len(req.Claims))
+	for i, c := range req.Claims {
+		actions[i] = listing.ConfirmAction{ID: c.ID, Action: c.Action, Value: c.Value}
+	}
+
+	title, description, err := s.Store.ConfirmListing(r.Context(), id, req.SecondsSpent, actions)
+	if err != nil {
+		writeConfirmError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, confirmResponse{
+		ID:          id,
+		Status:      listing.StatusConfirmed,
+		Title:       title,
+		Description: description,
+	})
+}
+
+func writeConfirmError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "listing not found")
+	case errors.Is(err, store.ErrAlreadyConfirmed):
+		writeError(w, http.StatusConflict, "already_confirmed", "listing is already confirmed")
+	default:
+		var confirmErr *listing.ConfirmError
+		if errors.As(err, &confirmErr) {
+			writeError(w, confirmHTTPStatus(confirmErr.Code), confirmErr.Code, confirmErr.Message)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "could not confirm listing")
+	}
+}
+
+func confirmHTTPStatus(code string) int {
+	if code == "invalid_request" {
+		return http.StatusBadRequest
+	}
+	return http.StatusUnprocessableEntity // invalid_action, invalid_value, unresolved_claims, missing_required
 }
 
 // ---- helpers ----

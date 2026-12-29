@@ -14,7 +14,10 @@ import (
 	"listing-assistant/api/migrations"
 )
 
-var ErrNotFound = errors.New("store: listing not found")
+var (
+	ErrNotFound         = errors.New("store: listing not found")
+	ErrAlreadyConfirmed = errors.New("store: listing already confirmed")
+)
 
 type Store struct {
 	Pool *pgxpool.Pool
@@ -147,4 +150,88 @@ func (s *Store) GetListing(ctx context.Context, id string) (*listing.Listing, er
 	}
 
 	return &l, nil
+}
+
+// ConfirmListing ล็อก listing ด้วย SELECT ... FOR UPDATE กัน confirm ซ้ำซ้อนกันข้ามคำขอ
+// แล้วตรวจ+apply action ของทุก claim (internal/listing.ResolveConfirm) ก่อนบันทึกผล
+func (s *Store) ConfirmListing(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction) (title, description string, err error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return "", "", fmt.Errorf("store: begin tx: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var status string
+	err = tx.QueryRow(ctx, `SELECT status FROM listings WHERE id = $1 FOR UPDATE`, id).Scan(&status)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", "", ErrNotFound
+		}
+		return "", "", fmt.Errorf("store: lock listing: %w", err)
+	}
+	if status == listing.StatusConfirmed {
+		return "", "", ErrAlreadyConfirmed
+	}
+
+	rows, err := tx.Query(ctx,
+		`SELECT id, field, value, source, evidence FROM claims WHERE listing_id = $1 ORDER BY position`,
+		id,
+	)
+	if err != nil {
+		return "", "", fmt.Errorf("store: get claims: %w", err)
+	}
+	var claims []listing.Claim
+	for rows.Next() {
+		var c listing.Claim
+		if err := rows.Scan(&c.ID, &c.Field, &c.Value, &c.Source, &c.Evidence); err != nil {
+			rows.Close()
+			return "", "", fmt.Errorf("store: scan claim: %w", err)
+		}
+		claims = append(claims, c)
+	}
+	rowsErr := rows.Err()
+	rows.Close()
+	if rowsErr != nil {
+		return "", "", fmt.Errorf("store: read claims: %w", rowsErr)
+	}
+
+	resolved, err := listing.ResolveConfirm(claims, actions)
+	if err != nil {
+		return "", "", err
+	}
+
+	title = listing.BuildTitle(resolved)
+	description = listing.BuildDescription(resolved)
+
+	fieldsEdited := 0
+	for _, c := range resolved {
+		if c.ReviewStatus == listing.ReviewEdited || c.ReviewStatus == listing.ReviewProvided {
+			fieldsEdited++
+		}
+	}
+
+	for _, c := range resolved {
+		_, err = tx.Exec(ctx,
+			`UPDATE claims SET source = $1, final_value = $2, review_status = $3 WHERE id = $4`,
+			c.Source, c.FinalValue, c.ReviewStatus, c.ID,
+		)
+		if err != nil {
+			return "", "", fmt.Errorf("store: update claim: %w", err)
+		}
+	}
+
+	_, err = tx.Exec(ctx,
+		`UPDATE listings
+		 SET status = $1, final_title = $2, final_description = $3, seconds_spent = $4, fields_edited = $5, confirmed_at = now()
+		 WHERE id = $6`,
+		listing.StatusConfirmed, title, description, secondsSpent, fieldsEdited, id,
+	)
+	if err != nil {
+		return "", "", fmt.Errorf("store: update listing: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return "", "", fmt.Errorf("store: commit tx: %w", err)
+	}
+	return title, description, nil
 }
