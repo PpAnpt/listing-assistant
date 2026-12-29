@@ -35,7 +35,7 @@ func main() {
 	defer db.Close()
 
 	if err := db.Migrate(ctx); err != nil {
-		log.Printf("main: migrate ไม่สำเร็จ (จะรันต่อแบบ degraded): %v", err)
+		log.Fatalf("main: migrate ไม่สำเร็จ: %v (เช็กว่า Postgres พร้อมหรือยัง ลองรัน `docker compose up -d`)", err)
 	}
 
 	server := httpapi.NewServer(db, aiMode)

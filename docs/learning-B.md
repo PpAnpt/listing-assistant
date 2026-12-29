@@ -15,3 +15,8 @@
 
 ## godotenv path
 - รัน `go run .` จาก `api/` เป็น working directory เสมอ ค่า `../.env` จึงชี้ไปที่ `.env` ที่ root ของ repo ได้ถูกต้อง
+
+## แยก "migrate ตอน start" กับ "ping ตอนรันอยู่" ให้คนละพฤติกรรม
+- รอบแรกให้ migrate fail แบบ log แล้วรันต่อ มีปัญหา: ถ้าเครื่องใหม่ยังไม่ได้ `docker compose up -d` ตารางจะไม่ถูกสร้าง แต่ `/healthz` กลับตอบ `ok` ทีหลังทันทีที่ db พร้อม (เพราะ `Ping` ผ่านแต่ไม่มีตาราง) หลอกว่าใช้งานได้ทั้งที่ไม่มี schema
+- แก้โดยแยกสองกรณีให้ชัด: `db.Migrate(ctx)` ที่ `main.go` ตอน start fail → `log.Fatalf` พร้อมบอกให้รัน `docker compose up -d` (server ไม่ start เลย) ส่วน `Pool.Ping(ctx)` ใน `/healthz` ที่เรียกตอน server รันอยู่แล้ว ยังตอบ `200 degraded` เหมือนเดิมเสมอ เพราะเป็นคนละจุดประสงค์ (migrate = schema พร้อมไหมตอน start, ping = db ต่อติดไหม ณ ตอนนี้)
+- ทดสอบจริง 2 กรณี: (1) `docker compose stop db` ก่อน `go run .` → process จบด้วย exit status 1 และ log บอกให้รัน `docker compose up -d` จริง (2) server start สำเร็จแล้ว `docker compose stop db` ระหว่างรัน → `/healthz` ยังตอบ `200 degraded` เหมือนเดิม ไม่ได้รับผลกระทบจากการแก้นี้
