@@ -13,6 +13,12 @@
 - handler เรียก `Pool.Ping(ctx)` ทุกครั้งที่เรียก `/healthz` ถ้า error ให้ตอบ `200` กับ `status: degraded, db: error` แทนที่จะตอบ 500 หรือค้าง
 - ทดสอบจริง: `docker compose stop db` ระหว่าง server รันอยู่ แล้วยิง `/healthz` ได้ `200 degraded` จริง และกลับเป็น `ok` เองหลัง `docker compose start db` โดยไม่ต้อง restart server
 
+## Gemini: ResponseJsonSchema vs ResponseSchema (google.golang.org/genai)
+- SDK มี 2 ทางบังคับ JSON ออก: `ResponseSchema` (`*genai.Schema`, type ของ SDK เอง) กับ `ResponseJsonSchema` (type `any`, รับ JSON Schema มาตรฐานตรง ๆ) ใช้ได้แค่ทางใดทางหนึ่ง
+- เลือก `ResponseJsonSchema` เพราะเขียนเป็น `map[string]any` ตรงกับโครงสร้างใน `docs/api.md` ได้เลย (enum, anyOf สำหรับ nullable) ไม่ต้องแปลงเป็น type ของ SDK
+- จำกัด enum `field` ที่ส่งให้ AI เหลือแค่ field ที่ดูจากรูปได้จริง (`item_type, brand, model, color, material, defect, accessory`) ส่วน field ที่ backend ต้องสร้างเป็น `unknown` เสมอ (เช่น `working_condition`, `authenticity`) ไม่ใส่ไว้ใน enum เลย กัน AI เผลอตอบ field ที่ไม่ควรตอบ
+- prompt ต้องสั่งภาษาที่ใช้ตอบด้วย (`value`/`evidence` เป็นไทย ยกเว้นยี่ห้อ/รุ่น) ไม่งั้น SDK/โมเดลตอบเป็นอังกฤษเองโดย default
+
 ## godotenv path
 - รัน `go run .` จาก `api/` เป็น working directory เสมอ ค่า `../.env` จึงชี้ไปที่ `.env` ที่ root ของ repo ได้ถูกต้อง
 
