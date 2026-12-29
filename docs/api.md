@@ -1,0 +1,113 @@
+# API contract
+
+แหล่งความจริงของ API ห้ามเปลี่ยนโดยไม่บอกทั้งสองคน
+
+ตัวอย่าง: [draft.json](fixtures/draft.json), [confirm.json](fixtures/confirm.json), [error.json](fixtures/error.json)
+
+## Endpoints
+
+มีแค่ 4 ตัวนี้ (ไม่มี PUT รายข้อ และไม่มี finalize)
+
+| Method | Path | Request | Response |
+|---|---|---|---|
+| POST | `/api/drafts` | multipart ช่อง `image` (jpeg/png/webp ไม่เกิน 5 MB) | 201 `Listing` |
+| GET | `/api/listings/{id}` | - | 200 `Listing` |
+| PUT | `/api/listings/{id}` | ดู "ยืนยันประกาศ" | 200 `{id, status, title, description}` |
+| GET | `/healthz` | - | 200 `{status, db, aiMode}` |
+
+`/healthz`: `status` เป็น `ok`/`degraded`, `db` เป็น `ok`/`error`, `aiMode` เป็น `mock`/`gemini` และตอบ 200 แม้ db ล่ม
+
+## ข้อมูล
+
+`Listing`: `{id, status, category, aiMode, title, description, claims[]}`
+
+`Claim`: `{id, field, value, source, evidence, finalValue, reviewStatus}`
+
+- `value`, `evidence`, `finalValue` เป็น string หรือ null
+- `title`, `description` เป็น `""` ขณะ `reviewing`
+
+| ชื่อ | ค่าที่เป็นได้ |
+|---|---|
+| `status` | `reviewing`, `confirmed` |
+| `category` | `phone`, `camera`, `computer`, `clothing` (รวมกระเป๋าและรองเท้า), `book`, `other` |
+| `field` | `item_type`, `brand`, `model`, `color`, `material`, `defect`, `accessory`, `size`, `storage_capacity`, `battery_health`, `working_condition`, `authenticity`, `age`, `repair_history`, `completeness` |
+| `source` | `visible`, `inferred`, `unknown`, `user_provided` |
+| `reviewStatus` | `pending`, `accepted`, `edited`, `rejected`, `provided`, `skipped` |
+
+## ยืนยันประกาศ
+
+```json
+{"secondsSpent": 0, "claims": [{"id": "", "action": "", "value": ""}]}
+```
+
+| claim | `action` ที่ใช้ได้ |
+|---|---|
+| มี `value` | `accept`, `edit`, `reject`, `skip` |
+| `value` เป็น null (unknown) | `provide`, `skip` |
+
+- ต้องส่งครบทุก claim ข้อละครั้ง
+- `edit` และ `provide` ต้องมี `value` ยาว 1-200 ตัวอักษร (ตัดช่องว่างหัวท้ายก่อน แล้วนับเป็น rune)
+- `finalValue`: `accept` = `value`, `edit`/`provide` = ค่าที่ส่งมา, `reject`/`skip` = null
+- `provide` เปลี่ยน `source` เป็น `user_provided` ส่วน `edit` คง `source` เดิม
+- `id` ที่ไม่รู้จักหรือซ้ำ = 400 `invalid_request`
+- `fields_edited` = จำนวนข้อที่ `edited` หรือ `provided`
+- `title` มาจาก `item_type`, `brand`, `model`, `color` ที่ accepted/edited/provided คั่นด้วยเว้นวรรค
+- `description` บรรทัดละข้อ `ป้ายไทย: ค่า` จาก accepted/edited/provided เท่านั้น เรียงตาม `position`
+- `item_type` ต้องใช้ได้ ไม่งั้นยืนยันไม่ได้
+- ยืนยันได้ครั้งเดียว
+
+### ป้ายไทย
+
+| `field` | ป้าย | `field` | ป้าย |
+|---|---|---|---|
+| `item_type` | ประเภทสินค้า | `storage_capacity` | ความจุ |
+| `brand` | ยี่ห้อ | `battery_health` | สุขภาพแบตเตอรี่ |
+| `model` | รุ่น | `working_condition` | สภาพการใช้งาน |
+| `color` | สี | `authenticity` | ความแท้ |
+| `material` | วัสดุ | `age` | อายุการใช้งาน |
+| `defect` | ตำหนิ | `repair_history` | ประวัติการซ่อม |
+| `accessory` | อุปกรณ์ที่ให้ | `completeness` | ความครบถ้วน |
+| `size` | ขนาด | | |
+
+## Errors
+
+รูปแบบ: `{"error": {"code": "", "message": ""}}`
+
+| HTTP | `code` |
+|---|---|
+| 400 | `invalid_file`, `invalid_request` |
+| 404 | `not_found` |
+| 409 | `already_confirmed` |
+| 413 | `file_too_large` |
+| 422 | `invalid_action`, `invalid_value`, `unresolved_claims` (ตรวจไม่ครบ), `missing_required` |
+| 500 | `internal` |
+| 502 | `ai_bad_output` |
+| 503 | `ai_unavailable` |
+| 504 | `ai_timeout` |
+
+## กฎฝั่ง backend
+
+AI ตอบ `source` ได้แค่ `visible` หรือ `inferred`
+
+- `category` ที่ไม่รู้จัก = `other`
+- ทิ้งข้อที่ `field` หรือ `source` ผิด หรือค่าว่าง
+- ทิ้งค่าที่มีคำ: `ใช้งานได้ปกติ`, `ของแท้`, `ไม่เคยซ่อม`, `ไม่มีตำหนิ`, `เหมือนใหม่`, `100%`
+- `visible` ที่ไม่มี `evidence` = `inferred`
+- `field` ซ้ำเก็บอันแรก ยกเว้น `defect`, `accessory`
+- ไม่มี `item_type` ให้สร้างเป็น `unknown`
+- ไม่เก็บรูป
+
+ช่องที่ต้องเป็น `unknown` เสมอ (สร้าง claim ให้ครบทุกช่องตาม `category` แม้ AI ไม่ได้ตอบมา):
+
+| `category` | `field` |
+|---|---|
+| `phone`, `computer` | `working_condition`, `battery_health`, `storage_capacity`, `authenticity`, `age`, `repair_history` |
+| `camera` | `working_condition`, `battery_health`, `authenticity`, `age`, `repair_history` |
+| `clothing` | `size`, `authenticity`, `age` |
+| `book` | `completeness` |
+| `other` | `working_condition`, `age`, `authenticity` |
+
+## Database
+
+- `listings`: `id`, `status`, `ai_category`, `ai_mode`, `model_name`, `prompt_version`, `latency_ms`, `final_title`, `final_description`, `seconds_spent`, `fields_edited`, `created_at`, `confirmed_at`
+- `claims`: `id`, `listing_id`, `position`, `field`, `value`, `source`, `evidence`, `final_value`, `review_status`
