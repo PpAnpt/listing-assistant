@@ -52,22 +52,22 @@
 - `id` ที่ไม่รู้จักหรือซ้ำ = 400 `invalid_request`
 - `fields_edited` = จำนวนข้อที่ `edited` หรือ `provided`
 - `title` มาจาก `item_type`, `brand`, `model`, `color` ที่ accepted/edited/provided คั่นด้วยเว้นวรรค
-- `description` บรรทัดละข้อ `ป้ายไทย: ค่า` จาก accepted/edited/provided เท่านั้น เรียงตาม `position`
+- `description` บรรทัดละข้อ `ป้าย: ค่า` จาก accepted/edited/provided เท่านั้น เรียงตาม `position`
 - `item_type` ต้องใช้ได้ ไม่งั้นยืนยันไม่ได้
 - ยืนยันได้ครั้งเดียว
 
-### ป้ายไทย
+### ป้าย
 
 | `field` | ป้าย | `field` | ป้าย |
 |---|---|---|---|
-| `item_type` | ประเภทสินค้า | `storage_capacity` | ความจุ |
-| `brand` | ยี่ห้อ | `battery_health` | สุขภาพแบตเตอรี่ |
-| `model` | รุ่น | `working_condition` | สภาพการใช้งาน |
-| `color` | สี | `authenticity` | ความแท้ |
-| `material` | วัสดุ | `age` | อายุการใช้งาน |
-| `defect` | ตำหนิ | `repair_history` | ประวัติการซ่อม |
-| `accessory` | อุปกรณ์ที่ให้ | `completeness` | ความครบถ้วน |
-| `size` | ขนาด | | |
+| `item_type` | Item type | `storage_capacity` | Storage capacity |
+| `brand` | Brand | `battery_health` | Battery health |
+| `model` | Model | `working_condition` | Working condition |
+| `color` | Color | `authenticity` | Authenticity |
+| `material` | Material | `age` | Age |
+| `defect` | Defect | `repair_history` | Repair history |
+| `accessory` | Included accessory | `completeness` | Completeness |
+| `size` | Size | | |
 
 ## Errors
 
@@ -91,7 +91,7 @@ AI ตอบ `source` ได้แค่ `visible` หรือ `inferred`
 
 - `category` ที่ไม่รู้จัก = `other`
 - ทิ้งข้อที่ `field` หรือ `source` ผิด หรือค่าว่าง
-- ทิ้งค่าที่มีคำ: `ใช้งานได้ปกติ`, `ของแท้`, `ไม่เคยซ่อม`, `ไม่มีตำหนิ`, `เหมือนใหม่`, `100%`
+- ทิ้งค่าที่มีคำ (ตรวจแบบไม่สนตัวพิมพ์เล็กใหญ่): `fully working`, `works properly`, `authentic`, `genuine`, `never repaired`, `no defects`, `like new`, `100%`
 - `visible` ที่ไม่มี `evidence` = `inferred`
 - `field` ซ้ำเก็บอันแรก ยกเว้น `defect`, `accessory`
 - ไม่มี `item_type` ให้สร้างเป็น `unknown`

@@ -9,9 +9,9 @@
     {
       "id": "22222222-2222-4222-8222-000000000001",
       "field": "item_type",
-      "value": "โทรศัพท์มือถือ",
+      "value": "Mobile phone",
       "source": "visible",
-      "evidence": "เห็นตัวเครื่องมีหน้าจอและกล้องหลัง",
+      "evidence": "Body has a screen and a rear camera",
       "finalValue": null,
       "reviewStatus": "pending"
     },
@@ -20,7 +20,7 @@
       "field": "brand",
       "value": "Samsung",
       "source": "visible",
-      "evidence": "มีโลโก้ Samsung ที่ฝาหลัง",
+      "evidence": "Samsung logo on the back cover",
       "finalValue": null,
       "reviewStatus": "pending"
     },
@@ -36,18 +36,18 @@
     {
       "id": "22222222-2222-4222-8222-000000000004",
       "field": "color",
-      "value": "ดำ",
+      "value": "Black",
       "source": "visible",
-      "evidence": "ฝาหลังสีดำ",
+      "evidence": "Back cover is black",
       "finalValue": null,
       "reviewStatus": "pending"
     },
     {
       "id": "22222222-2222-4222-8222-000000000005",
       "field": "defect",
-      "value": "รอยขีดข่วนที่มุมล่าง",
+      "value": "Scratch on the bottom corner",
       "source": "visible",
-      "evidence": "เห็นรอยที่มุมล่างของฝาหลัง",
+      "evidence": "Mark visible on the bottom corner of the back cover",
       "finalValue": null,
       "reviewStatus": "pending"
     },
