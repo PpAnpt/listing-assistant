@@ -2,28 +2,52 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
+	"regexp"
+	"time"
+
+	"listing-assistant/api/internal/ai"
+	"listing-assistant/api/internal/listing"
+	"listing-assistant/api/internal/rules"
+	"listing-assistant/api/internal/store"
 )
 
-// Pinger เช็กว่าฐานข้อมูลยังเชื่อมต่อได้ (store.Store ใช้ interface นี้)
+// maxUploadBytes คือขนาดรูปสูงสุดตาม docs/api.md (5 MB)
+const maxUploadBytes = 5 << 20
+
+// Pinger เช็กว่าฐานข้อมูลยังเชื่อมต่อได้
 type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
-type Server struct {
-	DB     Pinger
-	AIMode string
+// ListingStore คือ dependency ของชั้น httpapi ต่อ DB (แยก interface เพื่อเทสต์ด้วย fake ได้โดยไม่ต่อ Postgres จริง)
+type ListingStore interface {
+	Pinger
+	CreateListing(ctx context.Context, category, aiMode string, modelName *string, latencyMs *int, claims []rules.Claim) (*listing.Listing, error)
+	GetListing(ctx context.Context, id string) (*listing.Listing, error)
 }
 
-func NewServer(db Pinger, aiMode string) *Server {
-	return &Server{DB: db, AIMode: aiMode}
+type Server struct {
+	Store       ListingStore
+	Analyzer    ai.Analyzer
+	AIMode      string
+	GeminiModel string // ว่างถ้า AIMode != "gemini"
+}
+
+func NewServer(db ListingStore, analyzer ai.Analyzer, aiMode, geminiModel string) *Server {
+	return &Server{Store: db, Analyzer: analyzer, AIMode: aiMode, GeminiModel: geminiModel}
 }
 
 func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
+	mux.HandleFunc("POST /api/drafts", s.handleCreateDraft)
+	mux.HandleFunc("GET /api/listings/{id}", s.handleGetListing)
 	return mux
 }
 
@@ -36,16 +60,161 @@ type healthzResponse struct {
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	dbStatus := "ok"
 	status := "ok"
-	if err := s.DB.Ping(r.Context()); err != nil {
+	if err := s.Store.Ping(r.Context()); err != nil {
 		dbStatus = "error"
 		status = "degraded"
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(healthzResponse{
+	writeJSON(w, http.StatusOK, healthzResponse{
 		Status: status,
 		DB:     dbStatus,
 		AIMode: s.AIMode,
 	})
+}
+
+// ---- POST /api/drafts ----
+
+func (s *Server) handleCreateDraft(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+
+	if err := r.ParseMultipartForm(maxUploadBytes); err != nil {
+		if isTooLarge(err) {
+			writeError(w, http.StatusRequestEntityTooLarge, "file_too_large", "image exceeds 5 MB")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "invalid_file", "could not parse multipart form")
+		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+
+	file, _, err := r.FormFile("image")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_file", "image field is required")
+		return
+	}
+	defer file.Close()
+
+	data, err := io.ReadAll(file)
+	if err != nil {
+		if isTooLarge(err) {
+			writeError(w, http.StatusRequestEntityTooLarge, "file_too_large", "image exceeds 5 MB")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "invalid_file", "could not read image")
+		return
+	}
+
+	mimeType, ok := sniffImageType(data)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid_file", "image must be jpeg, png, or webp")
+		return
+	}
+
+	start := time.Now()
+	result, err := s.Analyzer.Analyze(r.Context(), data, mimeType)
+	latencyMs := int(time.Since(start).Milliseconds())
+	if err != nil {
+		writeAIError(w, err)
+		return
+	}
+
+	category, claims := rules.Apply(result.Category, result.Claims)
+
+	var modelName *string
+	if s.AIMode == "gemini" && s.GeminiModel != "" {
+		modelName = &s.GeminiModel
+	}
+
+	l, err := s.Store.CreateListing(r.Context(), category, s.AIMode, modelName, &latencyMs, claims)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "could not save listing")
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, l)
+}
+
+func isTooLarge(err error) bool {
+	var maxErr *http.MaxBytesError
+	return errors.As(err, &maxErr)
+}
+
+func writeAIError(w http.ResponseWriter, err error) {
+	var aiErr *ai.Error
+	if errors.As(err, &aiErr) {
+		switch aiErr.Code {
+		case ai.CodeBadOutput:
+			writeError(w, http.StatusBadGateway, ai.CodeBadOutput, "AI returned output we could not use")
+			return
+		case ai.CodeUnavailable:
+			writeError(w, http.StatusServiceUnavailable, ai.CodeUnavailable, "AI service is unavailable")
+			return
+		case ai.CodeTimeout:
+			writeError(w, http.StatusGatewayTimeout, ai.CodeTimeout, "AI service timed out")
+			return
+		}
+	}
+	writeError(w, http.StatusInternalServerError, "internal", "unexpected AI error")
+}
+
+// sniffImageType ตรวจชนิดไฟล์จากเนื้อไฟล์ (ไม่ใช่นามสกุลหรือ Content-Type ที่ client ส่งมา)
+// net/http.DetectContentType ไม่รู้จัก webp เลยเช็ก signature เองทั้ง 3 ชนิด
+func sniffImageType(data []byte) (string, bool) {
+	switch {
+	case len(data) >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF:
+		return "image/jpeg", true
+	case len(data) >= 8 && bytes.Equal(data[:8], []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}):
+		return "image/png", true
+	case len(data) >= 12 && string(data[0:4]) == "RIFF" && string(data[8:12]) == "WEBP":
+		return "image/webp", true
+	default:
+		return "", false
+	}
+}
+
+// ---- GET /api/listings/{id} ----
+
+var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+func (s *Server) handleGetListing(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !uuidPattern.MatchString(id) {
+		writeError(w, http.StatusNotFound, "not_found", "listing not found")
+		return
+	}
+
+	l, err := s.Store.GetListing(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "not_found", "listing not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "could not load listing")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, l)
+}
+
+// ---- helpers ----
+
+type errorResponse struct {
+	Error errorBody `json:"error"`
+}
+
+type errorBody struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, errorResponse{Error: errorBody{Code: code, Message: message}})
 }
