@@ -52,3 +52,7 @@ docker run --rm -v "${PWD}/web:/src:ro" node:24-alpine sh -c 'mkdir /tmp/web && 
 ## Header ติดด้านบน
 - `.header` เป็น `position: sticky` ความสูงเปลี่ยนตามการขึ้นบรรทัด `Header.tsx` จึงวัดด้วย `ResizeObserver` แล้วตั้ง `--header-height`
 - `scroll-padding-top` บน `html` กันไม่ให้ header บัง element ที่ focus และรูปที่ sticky ใช้ค่าเดียวกันใน `top`
+
+## README (P11, #10)
+- คำสั่งรัน backend ใน Docker ตั้ง `DATABASE_URL` เป็น `host.docker.internal` เพราะใน container `localhost` คือตัว container เอง บน Linux ต้องมี `--add-host=host.docker.internal:host-gateway`
+- `-e` ชนะค่าใน `.env` เพราะ `godotenv.Load` ไม่เขียนทับ env ที่มีอยู่แล้ว
