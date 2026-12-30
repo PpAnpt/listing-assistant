@@ -99,13 +99,30 @@ p {
   cursor: default;
 }
 
-/* Steps that can be opened look like links, also on touch screens. */
+/* Steps that can be opened are darker than the ones ahead, also on touch screens. */
 .steps button:enabled {
-  color: var(--primary);
+  color: var(--text);
 }
 
-.steps button:enabled:hover {
-  text-decoration: underline;
+.step-number {
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    color 150ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-number {
+    transition: none;
+  }
+}
+
+@media (hover: hover) {
+  .steps button:enabled:hover .step-number {
+    background: var(--text);
+    border-color: var(--text);
+    color: #fff;
+  }
 }
 
 .steps button:focus-visible {
