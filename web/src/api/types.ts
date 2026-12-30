@@ -51,7 +51,7 @@ export type ConfirmAction = 'accept' | 'edit' | 'reject' | 'skip' | 'provide'
 
 export interface ConfirmRequest {
   secondsSpent: number
-  claims: { id: string; action: ConfirmAction; value?: string }[]
+  claims: { id: string; action: ConfirmAction; value: string }[]
 }
 
 export interface ConfirmResponse {
