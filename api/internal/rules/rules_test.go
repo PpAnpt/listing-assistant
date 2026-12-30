@@ -347,3 +347,23 @@ func dump(claims []Claim) []string {
 	}
 	return out
 }
+
+func TestApply_CapitalizesLowercaseValues(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"handbag", "Handbag"},
+		{"  black leather  ", "Black leather"},
+		{"élan", "Élan"},
+		{"iPhone", "iPhone"},
+		{"eBay edition", "eBay edition"},
+		{"Galaxy A54", "Galaxy A54"},
+		{"usb-C cable", "usb-C cable"},
+		{"128 gb", "128 gb"},
+		{"กระเป๋า", "กระเป๋า"},
+	}
+	for _, c := range cases {
+		_, got := Apply("other", []ai.Claim{{Field: "item_type", Value: c.in, Source: "inferred"}})
+		if got[0].Value == nil || *got[0].Value != c.want {
+			t.Errorf("value for %q = %+v, want %q", c.in, dumpOne(got[0]), c.want)
+		}
+	}
+}

@@ -41,3 +41,14 @@ docker run --rm -v "${PWD}/web:/src:ro" node:24-alpine sh -c 'mkdir /tmp/web && 
 - `startedAt` เก็บคู่กับ draft `secondsSpent` จึงไม่รีเซ็ตตอนสลับหน้า
 - `autoFocus` ต้องเปิดเฉพาะตอนเพิ่งกด Edit ไม่งั้นตอนกลับมาหน้าเดิมจะ focus และเลื่อนจอเอง
 - ปุ่ม Back ของเบราว์เซอร์ไม่ได้ผูกกับขั้นตอนเหล่านี้
+
+## แก้ผลจาก Gemini จริง (P10, #9)
+- deadline ของฝั่ง Gemini มาเป็น `genai.APIError` code 504 / `DEADLINE_EXCEEDED` ไม่ใช่ `context.DeadlineExceeded` จึงต้องเช็กแยกใน `classifyCallErr`
+- การปรับ prompt เรื่อง `visible`/`inferred` ยืนยันด้วย unit test ไม่ได้ ต้องลองกับ Gemini จริง
+- ตัวใหญ่ตัวแรกทำใน `rules.Apply` ซึ่งรับเฉพาะค่าจาก AI ค่าที่ผู้ใช้พิมพ์ไปทาง `listing.ResolveConfirm` จึงไม่ถูกแก้
+- รัน test ของ Go ใน Docker จาก root (PowerShell):
+  `docker run --rm -v "${PWD}:/src" -w /src/api golang:1.27 go test ./...`
+
+## Header ติดด้านบน
+- `.header` เป็น `position: sticky` ความสูงเปลี่ยนตามการขึ้นบรรทัด `Header.tsx` จึงวัดด้วย `ResizeObserver` แล้วตั้ง `--header-height`
+- `scroll-padding-top` บน `html` กันไม่ให้ header บัง element ที่ focus และรูปที่ sticky ใช้ค่าเดียวกันใน `top`
