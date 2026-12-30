@@ -40,3 +40,11 @@
 
 ## ทดสอบจริงกับรูปจริง
 - รัน `go run ./cmd/spike ~/Desktop/test.jpg` (ย้าย logic ไป `internal/ai.GeminiAnalyzer` แล้ว spike แค่เรียก `Analyzer.Analyze`) ได้ผลลัพธ์ parse ผ่าน ใช้เวลา ~4.5s, field ที่ตอบกลับอยู่ในกลุ่มที่อนุญาตทั้งหมด
+
+## S5 (feat/api-drafts): `POST /api/drafts`, `GET /api/listings/{id}`
+- จำกัดขนาดด้วย `http.MaxBytesReader(w, r.Body, 5<<20)` ครอบทั้ง request body (ไม่ใช่แค่ไฟล์) เพราะ multipart มี overhead เล็กน้อย เกินแล้ว `ParseMultipartForm`/`io.ReadAll` จะคืน `*http.MaxBytesError` เช็กด้วย `errors.As` เพื่อแยก `file_too_large` (413) จาก `invalid_file` (400) อื่น ๆ
+- `net/http.DetectContentType` **ไม่รู้จัก webp** เลยเขียนเช็ก signature เองทั้ง 3 ชนิด (jpeg `FF D8 FF`, png 8 byte magic, webp `RIFF....WEBP`) ตรวจจากเนื้อไฟล์จริงตามที่ `docs/api.md` สั่ง ไม่เชื่อนามสกุลไฟล์หรือ header `Content-Type` ที่ client ส่งมา
+- แยก `ListingStore` เป็น interface เล็ก ๆ ใน `httpapi` (มีแค่ `Ping`/`CreateListing`/`GetListing`) แทนที่จะผูกกับ `*store.Store` ตรง ๆ ทำให้เทสต์ handler ด้วย fake store + fake `ai.Analyzer` ได้ครบทุก error code (`invalid_file`, `file_too_large`, `ai_bad_output/unavailable/timeout`, `not_found`) โดยไม่ต้องมี Postgres หรือต่อเน็ตจริงตอนรัน `go test`
+- `CreateListing` ใส่ listing + claims ทั้งหมดในธุรกรรมเดียว (`Pool.Begin` → insert listing → insert claims ทีละแถว → `Commit`, มี `defer tx.Rollback` กันเหนียว) ไม่มีจุดไหนเขียนรูปลง disk/DB เลยตามกฎ "ไม่เก็บรูป"
+- เช็ก id ใน path ด้วย regex รูปแบบ UUID ก่อนค่อยคิวรี DB ถ้ารูปแบบผิดตอบ `not_found` ทันที (ไม่ยิง query เปล่า ๆ และไม่ต้องแยกเคส "invalid id format" ออกจาก docs/api.md เพิ่มเอง)
+- ทดสอบจริงด้วย curl ผ่าน `docker compose up -d` + `AI_MODE=mock`: 201 สำเร็จ (ตรงกับ `docs/fixtures/draft.json`), GET สำเร็จ, GET not_found (ทั้ง id สุ่มกับ id รูปแบบผิด), POST invalid_file (ไฟล์ไม่ใช่รูป/ไม่มี field image), POST file_too_large (>5MB) — ผ่านทุกเคส

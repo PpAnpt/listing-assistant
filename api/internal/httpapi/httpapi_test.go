@@ -1,0 +1,293 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"listing-assistant/api/internal/ai"
+	"listing-assistant/api/internal/listing"
+	"listing-assistant/api/internal/rules"
+	"listing-assistant/api/internal/store"
+)
+
+// ---- fakes (no real DB, no real Gemini) ----
+
+type fakeStore struct {
+	pingErr error
+
+	createFn func(ctx context.Context, category, aiMode string, modelName *string, latencyMs *int, claims []rules.Claim) (*listing.Listing, error)
+	getFn    func(ctx context.Context, id string) (*listing.Listing, error)
+}
+
+func (f *fakeStore) Ping(ctx context.Context) error { return f.pingErr }
+
+func (f *fakeStore) CreateListing(ctx context.Context, category, aiMode string, modelName *string, latencyMs *int, claims []rules.Claim) (*listing.Listing, error) {
+	return f.createFn(ctx, category, aiMode, modelName, latencyMs, claims)
+}
+
+func (f *fakeStore) GetListing(ctx context.Context, id string) (*listing.Listing, error) {
+	return f.getFn(ctx, id)
+}
+
+type fakeAnalyzer struct {
+	result *ai.DraftResult
+	err    error
+}
+
+func (f *fakeAnalyzer) Analyze(ctx context.Context, image []byte, mimeType string) (*ai.DraftResult, error) {
+	return f.result, f.err
+}
+
+const validUUID = "22222222-2222-4222-8222-000000000001"
+
+const jpegSignature = "\xFF\xD8\xFF" + "rest of a fake jpeg body"
+
+func multipartImageBody(t *testing.T, fieldName, content string) (*bytes.Buffer, string) {
+	t.Helper()
+	body := &bytes.Buffer{}
+	w := multipart.NewWriter(body)
+	part, err := w.CreateFormFile(fieldName, "photo.jpg")
+	if err != nil {
+		t.Fatalf("CreateFormFile: %v", err)
+	}
+	if _, err := io.WriteString(part, content); err != nil {
+		t.Fatalf("write part: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("close writer: %v", err)
+	}
+	return body, w.FormDataContentType()
+}
+
+func decodeError(t *testing.T, rec *httptest.ResponseRecorder) errorResponse {
+	t.Helper()
+	var out errorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode error body: %v (body=%s)", err, rec.Body.String())
+	}
+	return out
+}
+
+// ---- POST /api/drafts ----
+
+func TestHandleCreateDraft_Success(t *testing.T) {
+	analyzer := &fakeAnalyzer{result: &ai.DraftResult{
+		Category: "phone",
+		Claims: []ai.Claim{
+			{Field: "item_type", Value: "Phone", Source: "visible", Evidence: nil},
+		},
+	}}
+	var gotClaims []rules.Claim
+	st := &fakeStore{createFn: func(ctx context.Context, category, aiMode string, modelName *string, latencyMs *int, claims []rules.Claim) (*listing.Listing, error) {
+		gotClaims = claims
+		return &listing.Listing{ID: validUUID, Status: "reviewing", Category: category, AIMode: aiMode}, nil
+	}}
+	s := NewServer(st, analyzer, "mock", "")
+
+	body, contentType := multipartImageBody(t, "image", jpegSignature)
+	req := httptest.NewRequest(http.MethodPost, "/api/drafts", body)
+	req.Header.Set("Content-Type", contentType)
+	rec := httptest.NewRecorder()
+
+	s.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201, body=%s", rec.Code, rec.Body.String())
+	}
+	var got listing.Listing
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got.ID != validUUID || got.Category != "phone" {
+		t.Errorf("got = %+v", got)
+	}
+	if len(gotClaims) == 0 {
+		t.Errorf("rules.Apply result never reached the store")
+	}
+}
+
+func TestHandleCreateDraft_MissingImageField(t *testing.T) {
+	s := NewServer(&fakeStore{}, &fakeAnalyzer{}, "mock", "")
+	body, contentType := multipartImageBody(t, "not_image", jpegSignature)
+	req := httptest.NewRequest(http.MethodPost, "/api/drafts", body)
+	req.Header.Set("Content-Type", contentType)
+	rec := httptest.NewRecorder()
+
+	s.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+	if got := decodeError(t, rec).Error.Code; got != "invalid_file" {
+		t.Errorf("code = %q, want invalid_file", got)
+	}
+}
+
+func TestHandleCreateDraft_NotAnImage(t *testing.T) {
+	s := NewServer(&fakeStore{}, &fakeAnalyzer{}, "mock", "")
+	body, contentType := multipartImageBody(t, "image", "this is just plain text, not an image")
+	req := httptest.NewRequest(http.MethodPost, "/api/drafts", body)
+	req.Header.Set("Content-Type", contentType)
+	rec := httptest.NewRecorder()
+
+	s.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+	if got := decodeError(t, rec).Error.Code; got != "invalid_file" {
+		t.Errorf("code = %q, want invalid_file", got)
+	}
+}
+
+func TestHandleCreateDraft_TooLarge(t *testing.T) {
+	s := NewServer(&fakeStore{}, &fakeAnalyzer{}, "mock", "")
+	big := jpegSignature + strings.Repeat("x", maxUploadBytes+1)
+	body, contentType := multipartImageBody(t, "image", big)
+	req := httptest.NewRequest(http.MethodPost, "/api/drafts", body)
+	req.Header.Set("Content-Type", contentType)
+	rec := httptest.NewRecorder()
+
+	s.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413, body=%s", rec.Code, rec.Body.String())
+	}
+	if got := decodeError(t, rec).Error.Code; got != "file_too_large" {
+		t.Errorf("code = %q, want file_too_large", got)
+	}
+}
+
+func TestHandleCreateDraft_AIErrors(t *testing.T) {
+	tests := []struct {
+		code       string
+		wantStatus int
+	}{
+		{ai.CodeBadOutput, http.StatusBadGateway},
+		{ai.CodeUnavailable, http.StatusServiceUnavailable},
+		{ai.CodeTimeout, http.StatusGatewayTimeout},
+	}
+	for _, tt := range tests {
+		t.Run(tt.code, func(t *testing.T) {
+			analyzer := &fakeAnalyzer{err: &ai.Error{Code: tt.code, Err: errors.New("boom")}}
+			s := NewServer(&fakeStore{}, analyzer, "gemini", "test-model")
+
+			body, contentType := multipartImageBody(t, "image", jpegSignature)
+			req := httptest.NewRequest(http.MethodPost, "/api/drafts", body)
+			req.Header.Set("Content-Type", contentType)
+			rec := httptest.NewRecorder()
+
+			s.Routes().ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if got := decodeError(t, rec).Error.Code; got != tt.code {
+				t.Errorf("code = %q, want %q", got, tt.code)
+			}
+		})
+	}
+}
+
+// ---- GET /api/listings/{id} ----
+
+func TestHandleGetListing_Success(t *testing.T) {
+	st := &fakeStore{getFn: func(ctx context.Context, id string) (*listing.Listing, error) {
+		return &listing.Listing{ID: id, Status: "reviewing", Category: "phone", AIMode: "mock"}, nil
+	}}
+	s := NewServer(st, &fakeAnalyzer{}, "mock", "")
+
+	req := httptest.NewRequest(http.MethodGet, "/api/listings/"+validUUID, nil)
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestHandleGetListing_MalformedID(t *testing.T) {
+	s := NewServer(&fakeStore{}, &fakeAnalyzer{}, "mock", "")
+
+	req := httptest.NewRequest(http.MethodGet, "/api/listings/not-a-uuid", nil)
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+	if got := decodeError(t, rec).Error.Code; got != "not_found" {
+		t.Errorf("code = %q, want not_found", got)
+	}
+}
+
+func TestHandleGetListing_NotFound(t *testing.T) {
+	st := &fakeStore{getFn: func(ctx context.Context, id string) (*listing.Listing, error) {
+		return nil, store.ErrNotFound
+	}}
+	s := NewServer(st, &fakeAnalyzer{}, "mock", "")
+
+	req := httptest.NewRequest(http.MethodGet, "/api/listings/"+validUUID, nil)
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+	if got := decodeError(t, rec).Error.Code; got != "not_found" {
+		t.Errorf("code = %q, want not_found", got)
+	}
+}
+
+// ---- /healthz ----
+
+func TestHandleHealthz_Degraded(t *testing.T) {
+	st := &fakeStore{pingErr: errors.New("db down")}
+	s := NewServer(st, &fakeAnalyzer{}, "mock", "")
+
+	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (healthz always 200)", rec.Code)
+	}
+	var got healthzResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got.Status != "degraded" || got.DB != "error" {
+		t.Errorf("got = %+v", got)
+	}
+}
+
+func TestSniffImageType(t *testing.T) {
+	tests := []struct {
+		name string
+		data []byte
+		want string
+		ok   bool
+	}{
+		{"jpeg", []byte{0xFF, 0xD8, 0xFF, 0x00}, "image/jpeg", true},
+		{"png", []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00}, "image/png", true},
+		{"webp", append([]byte("RIFF\x00\x00\x00\x00WEBP"), 0x00), "image/webp", true},
+		{"plain text", []byte("hello world"), "", false},
+		{"empty", []byte{}, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := sniffImageType(tt.data)
+			if ok != tt.ok || got != tt.want {
+				t.Errorf("sniffImageType() = (%q, %v), want (%q, %v)", got, ok, tt.want, tt.ok)
+			}
+		})
+	}
+}

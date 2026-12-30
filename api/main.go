@@ -8,6 +8,7 @@ import (
 
 	"github.com/joho/godotenv"
 
+	"listing-assistant/api/internal/ai"
 	"listing-assistant/api/internal/httpapi"
 	"listing-assistant/api/internal/store"
 )
@@ -27,6 +28,11 @@ func main() {
 		aiMode = "mock"
 	}
 
+	analyzer, err := ai.NewFromEnv()
+	if err != nil {
+		log.Fatalf("main: ai.NewFromEnv: %v", err)
+	}
+
 	ctx := context.Background()
 	db, err := store.New(ctx, databaseURL)
 	if err != nil {
@@ -38,7 +44,7 @@ func main() {
 		log.Fatalf("main: migrate ไม่สำเร็จ: %v (เช็กว่า Postgres พร้อมหรือยัง ลองรัน `docker compose up -d`)", err)
 	}
 
-	server := httpapi.NewServer(db, aiMode)
+	server := httpapi.NewServer(db, analyzer, aiMode, os.Getenv("GEMINI_MODEL"))
 
 	log.Printf("main: listening on :%s (aiMode=%s)", port, aiMode)
 	if err := http.ListenAndServe(":"+port, server.Routes()); err != nil {
