@@ -62,4 +62,33 @@ describe('confirmListing', () => {
     expect(init.headers).toEqual({ 'Content-Type': 'application/json' })
     expect(JSON.parse(init.body as string)).toEqual(body)
   })
+
+  it('fetches the stored listing when the confirm was already applied', async () => {
+    const calls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string, init?: RequestInit) => {
+        calls.push(`${init?.method ?? 'GET'} ${path}`)
+        if (init?.method === 'PUT') {
+          return new Response(
+            '{"error":{"code":"already_confirmed","message":"already confirmed"}}',
+            { status: 409 },
+          )
+        }
+        return new Response(
+          '{"id":"abc","status":"confirmed","category":"other","aiMode":"mock","title":"Stored title","description":"Stored description","claims":[]}',
+          { status: 200 },
+        )
+      }),
+    )
+    const body = { secondsSpent: 5, claims: [{ id: '1', action: 'accept' as const, value: '' }] }
+
+    await expect(confirmListing('abc', body)).resolves.toEqual({
+      id: 'abc',
+      status: 'confirmed',
+      title: 'Stored title',
+      description: 'Stored description',
+    })
+    expect(calls).toEqual(['PUT /api/listings/abc', 'GET /api/listings/abc'])
+  })
 })
