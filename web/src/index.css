@@ -175,6 +175,10 @@ input:focus-visible + .button {
   text-align: center;
 }
 
+.result h1 {
+  margin-bottom: 0.25rem;
+}
+
 .upload-card {
   display: flex;
   flex-direction: column;
@@ -307,8 +311,29 @@ fieldset {
   margin-top: 1rem;
 }
 
-.description {
+.result {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.copy-card {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+}
+
+.copy-card h2 {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.copy-text {
   white-space: pre-wrap;
+}
+
+.copy-card [role='status']:empty {
+  position: absolute;
 }
 
 @media (max-width: 720px) {

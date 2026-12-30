@@ -28,3 +28,9 @@ docker run --rm -v "${PWD}/web:/src:ro" node:24-alpine sh -c 'mkdir /tmp/web && 
 - กันส่งซ้ำด้วย `useRef` เพราะกดสองครั้งใน tick เดียวกัน state ยังไม่อัปเดต (เจอจริง: ส่ง PUT 2 ครั้ง)
 - ถ้า `PUT` error สิ่งที่เลือกไว้ยังอยู่ เพราะ state อยู่ใน `ReviewPage` ซึ่งไม่ถูก unmount
 - ถ้า Vite dev server ให้หน้าว่างหลังแก้ไฟล์ และ console บอกว่าไม่มี `default` export ให้ restart dev server (เจอครั้งหนึ่ง: cache ไฟล์ตอนยังเขียนไม่เสร็จ)
+
+## หน้า Copy (P5, #6)
+- title และ description มาจากคำตอบของ `PUT` ไม่ได้ประกอบเองฝั่งเว็บ
+- `white-space: pre-wrap` ทำให้ `\n` ใน description ขึ้นบรรทัดใหม่
+- `navigator.clipboard` ใช้ได้เฉพาะ `https` หรือ `localhost` ถ้าเปิดจากมือถือผ่าน IP ในวง LAN จะ copy ไม่ได้ และหน้าเว็บจะบอกให้เลือกข้อความเอง
+- "List another item" ล้าง state ใน `App` หน้าอื่นถูก unmount ข้อมูลในหน้าจึงหายไปเอง
