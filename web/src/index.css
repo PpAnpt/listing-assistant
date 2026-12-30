@@ -43,7 +43,15 @@ p {
   margin: 0;
 }
 
+/* Keeps focused and scrolled-to elements out from under the sticky header. */
+html {
+  scroll-padding-top: calc(var(--header-height, 0px) + 1rem);
+}
+
 .header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -297,7 +305,7 @@ img {
   border: 1px solid var(--border);
   border-radius: 16px;
   position: sticky;
-  top: 1rem;
+  top: calc(var(--header-height, 0px) + 1rem);
 }
 
 .back {

@@ -48,3 +48,7 @@ docker run --rm -v "${PWD}/web:/src:ro" node:24-alpine sh -c 'mkdir /tmp/web && 
 - ตัวใหญ่ตัวแรกทำใน `rules.Apply` ซึ่งรับเฉพาะค่าจาก AI ค่าที่ผู้ใช้พิมพ์ไปทาง `listing.ResolveConfirm` จึงไม่ถูกแก้
 - รัน test ของ Go ใน Docker จาก root (PowerShell):
   `docker run --rm -v "${PWD}:/src" -w /src/api golang:1.27 go test ./...`
+
+## Header ติดด้านบน
+- `.header` เป็น `position: sticky` ความสูงเปลี่ยนตามการขึ้นบรรทัด `Header.tsx` จึงวัดด้วย `ResizeObserver` แล้วตั้ง `--header-height`
+- `scroll-padding-top` บน `html` กันไม่ให้ header บัง element ที่ focus และรูปที่ sticky ใช้ค่าเดียวกันใน `top`
