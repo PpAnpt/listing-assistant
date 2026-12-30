@@ -26,3 +26,17 @@
 - รอบแรกให้ migrate fail แบบ log แล้วรันต่อ มีปัญหา: ถ้าเครื่องใหม่ยังไม่ได้ `docker compose up -d` ตารางจะไม่ถูกสร้าง แต่ `/healthz` กลับตอบ `ok` ทีหลังทันทีที่ db พร้อม (เพราะ `Ping` ผ่านแต่ไม่มีตาราง) หลอกว่าใช้งานได้ทั้งที่ไม่มี schema
 - แก้โดยแยกสองกรณีให้ชัด: `db.Migrate(ctx)` ที่ `main.go` ตอน start fail → `log.Fatalf` พร้อมบอกให้รัน `docker compose up -d` (server ไม่ start เลย) ส่วน `Pool.Ping(ctx)` ใน `/healthz` ที่เรียกตอน server รันอยู่แล้ว ยังตอบ `200 degraded` เหมือนเดิมเสมอ เพราะเป็นคนละจุดประสงค์ (migrate = schema พร้อมไหมตอน start, ping = db ต่อติดไหม ณ ตอนนี้)
 - ทดสอบจริง 2 กรณี: (1) `docker compose stop db` ก่อน `go run .` → process จบด้วย exit status 1 และ log บอกให้รัน `docker compose up -d` จริง (2) server start สำเร็จแล้ว `docker compose stop db` ระหว่างรัน → `/healthz` ยังตอบ `200 degraded` เหมือนเดิม ไม่ได้รับผลกระทบจากการแก้นี้
+
+## แยก "ยิง Gemini จริง" ออกเป็น func แยก เพื่อเทสต์ retry/error ได้โดยไม่ต่อเน็ต
+- `GeminiAnalyzer.generate` เป็น field type `func(ctx, model, contents, config) (*genai.GenerateContentResponse, error)` เก็บ `client.Models.GenerateContent` ไว้ตอน construct เทสต์ (อยู่ package เดียวกัน) สร้าง `GeminiAnalyzer{...}` ตรง ๆ แล้วยัด func ปลอมลงช่องนี้แทนได้เลย ไม่ต้อง mock HTTP หรือต่อเน็ตจริง
+- เพราะ `genai.APIError` implement `error` ด้วย value receiver และ error ที่ http client คืนตอน deadline มักเป็น `context.DeadlineExceeded` (unwrap ได้ด้วย `errors.Is`) เลยให้ func ปลอมคืน error พวกนี้ตรง ๆ ได้ (`genai.APIError{Code: 401}`, `context.DeadlineExceeded`, `context.Canceled`, หรือ error ทั่วไป) ไม่ต้องรอ timer จริงให้ครบเวลาเลย เทสต์เร็วและ deterministic
+
+## กำหนด "retry ได้" / "retry ไม่ได้" ด้วย flag บน error ไม่ใช่แยกจาก code
+- `ai_bad_output`/`ai_unavailable`/`ai_timeout` ไม่พอบอกว่า retry ได้ไหม เพราะ `ai_unavailable` เกิดได้ทั้งจาก network ชั่วคราว (retry ได้) และ key/request ผิด 400/401/403 (retry ไม่ได้) เลยเติม field `permanent bool` ที่ไม่ export ใน `ai.Error` ไว้ตัดสินแยกจาก `Code` ที่ใช้ map เข้า HTTP response
+- `context.Canceled` ระหว่างเรียก (หรือ parent ctx ถูกยกเลิกก่อนเริ่ม attempt ใหม่) ก็ถือเป็น permanent เหมือนกัน เพราะ "หยุดถ้า context หลักถูกยกเลิก" ไม่ใช่ retry ต่อ
+
+## AI_MODE ต้องรู้จักแน่ชัด ห้าม fallback เงียบ ๆ
+- `ai.NewFromEnv()` สร้าง Analyzer ตอน start ครั้งเดียว ไม่ใช่ตอน request: ถ้า `AI_MODE` ไม่ใช่ `mock`/`gemini` หรือ `gemini` แล้วไม่มี `GEMINI_API_KEY`/`GEMINI_MODEL` ให้ error ทันที ไม่มี catch แล้วสลับไป mock เงียบ ๆ ตอน Gemini พังระหว่างใช้งานจริง (นั่นเป็นหน้าที่ของ error code `ai_unavailable` ที่ endpoint ชั้นบนต้องจัดการ ไม่ใช่ซ่อนด้วย mock)
+
+## ทดสอบจริงกับรูปจริง
+- รัน `go run ./cmd/spike ~/Desktop/test.jpg` (ย้าย logic ไป `internal/ai.GeminiAnalyzer` แล้ว spike แค่เรียก `Analyzer.Analyze`) ได้ผลลัพธ์ parse ผ่าน ใช้เวลา ~4.5s, field ที่ตอบกลับอยู่ในกลุ่มที่อนุญาตทั้งหมด
