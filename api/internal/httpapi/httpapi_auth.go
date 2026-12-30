@@ -49,7 +49,8 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	if !auth.ValidatePassword(req.Password) {
 		writeError(w, http.StatusUnprocessableEntity, "weak_password",
-			fmt.Sprintf("password must be %d-%d characters", auth.MinPasswordLength, auth.MaxPasswordLength))
+			fmt.Sprintf("password must be at least %d characters, and %d bytes or fewer once UTF-8 encoded",
+				auth.MinPasswordLength, auth.MaxPasswordBytes))
 		return
 	}
 	displayName := strings.TrimSpace(req.DisplayName)

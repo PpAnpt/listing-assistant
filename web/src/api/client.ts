@@ -24,7 +24,7 @@ const ERROR_MESSAGES: Record<ErrorCode, string> = {
   unresolved_claims: 'Not all items have been reviewed yet.',
   missing_required: 'A required item is missing.',
   invalid_email: 'Enter a valid email address.',
-  weak_password: 'Password must be 8-72 characters.',
+  weak_password: 'Password must be at least 8 characters, and 72 bytes or fewer.',
   email_taken: 'An account with this email already exists.',
   invalid_credentials: 'Incorrect email or password.',
   unauthorized: 'Please log in to continue.',

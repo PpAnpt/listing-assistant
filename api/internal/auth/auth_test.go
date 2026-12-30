@@ -1,6 +1,9 @@
 package auth
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestHashAndVerifyPassword(t *testing.T) {
 	hash, err := HashPassword("correct horse battery staple")
@@ -52,6 +55,15 @@ func TestValidateEmail(t *testing.T) {
 	}
 }
 
+func TestValidateEmailRejectsDisplayName(t *testing.T) {
+	if ValidateEmail("Name <seller@example.com>") {
+		t.Fatal("expected an address with a display name to be rejected")
+	}
+	if !ValidateEmail("seller@example.com") {
+		t.Fatal("expected a plain address to still be accepted")
+	}
+}
+
 func TestValidatePassword(t *testing.T) {
 	cases := map[string]bool{
 		"short7":           false,
@@ -62,6 +74,25 @@ func TestValidatePassword(t *testing.T) {
 	for password, want := range cases {
 		if got := ValidatePassword(password); got != want {
 			t.Errorf("ValidatePassword(%q, len=%d) = %v, want %v", password, len(password), got, want)
+		}
+	}
+}
+
+// TestValidatePasswordMultiByte checks the rune-vs-byte distinction directly: "ก" is one rune but
+// 3 bytes in UTF-8, so rune count and byte count diverge well before either limit is reached.
+func TestValidatePasswordMultiByte(t *testing.T) {
+	thai := func(runes int) string { return strings.Repeat("ก", runes) }
+
+	cases := map[string]bool{
+		thai(7):  false, // 7 runes (21 bytes): under the 8-character minimum
+		thai(8):  true,  // 8 runes (24 bytes): meets the minimum, well under the byte limit
+		thai(24): true,  // 24 runes, exactly 72 bytes: at the byte limit
+		thai(25): false, // 25 runes, 75 bytes: over the byte limit, despite being well under 72 runes
+	}
+	for password, want := range cases {
+		if got := ValidatePassword(password); got != want {
+			t.Errorf("ValidatePassword(%d Thai runes, %d bytes) = %v, want %v",
+				len([]rune(password)), len(password), got, want)
 		}
 	}
 }

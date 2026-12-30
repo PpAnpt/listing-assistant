@@ -14,8 +14,8 @@ import (
 
 // Password and name length limits
 const (
-	MinPasswordLength    = 8
-	MaxPasswordLength    = 72 // bcrypt only uses the first 72 bytes of the password
+	MinPasswordLength    = 8  // characters (runes)
+	MaxPasswordBytes     = 72 // bcrypt rejects any password over 72 bytes once UTF-8 encoded
 	MaxDisplayNameLength = 80
 	MaxEmailLength       = 254
 )
@@ -62,19 +62,30 @@ func NormalizeEmail(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
 }
 
-// ValidateEmail reports whether email (already normalized) looks like a usable address
+// ValidateEmail reports whether email (already normalized) is a bare address, with no display
+// name or angle brackets. mail.ParseAddress alone would accept "Name <a@b.com>", so the parsed
+// address is checked back against the original input.
 func ValidateEmail(email string) bool {
 	if email == "" || utf8.RuneCountInString(email) > MaxEmailLength {
 		return false
 	}
-	_, err := mail.ParseAddress(email)
-	return err == nil
+	addr, err := mail.ParseAddress(email)
+	if err != nil {
+		return false
+	}
+	return addr.Address == email
 }
 
-// ValidatePassword reports whether password is an acceptable length
+// ValidatePassword reports whether password meets the minimum character count and fits within
+// bcrypt's 72-byte limit. The minimum is counted in runes (so it means the same thing to a user
+// typing in any language); the maximum must be counted in bytes, because bcrypt truncates -- and
+// GenerateFromPassword errors out -- based on the UTF-8 byte length, not the character count. A
+// password with multi-byte characters (e.g. Thai) can be under 72 runes but over 72 bytes.
 func ValidatePassword(password string) bool {
-	n := utf8.RuneCountInString(password)
-	return n >= MinPasswordLength && n <= MaxPasswordLength
+	if utf8.RuneCountInString(password) < MinPasswordLength {
+		return false
+	}
+	return len(password) <= MaxPasswordBytes
 }
 
 // ValidateDisplayName reports whether displayName is non-empty and reasonably short, after trimming
