@@ -176,6 +176,38 @@ main {
   color: #fff;
 }
 
+.button {
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    color 150ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition: none;
+  }
+}
+
+/* :enabled leaves out disabled buttons, including all those on a read-only page. */
+@media (hover: hover) {
+  .primary:enabled:hover {
+    background: #2a34a8;
+  }
+
+  button.secondary:enabled:hover,
+  input:enabled + label.secondary:hover {
+    background: #f1f2f6;
+    border-color: #a9aebb;
+  }
+
+  /* A selected choice stays dark. */
+  .button[aria-pressed='true']:enabled:hover {
+    background: #3a3f4b;
+    border-color: #3a3f4b;
+  }
+}
+
 .button:disabled,
 input:disabled + .button {
   opacity: 0.5;
