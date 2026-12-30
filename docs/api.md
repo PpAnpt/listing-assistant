@@ -93,6 +93,7 @@ AI ตอบ `source` ได้แค่ `visible` หรือ `inferred`
 - ทิ้งข้อที่ `field` หรือ `source` ผิด หรือค่าว่าง
 - ทิ้งค่าที่มีคำ (ตรวจแบบไม่สนตัวพิมพ์เล็กใหญ่): `fully working`, `works properly`, `authentic`, `genuine`, `never repaired`, `no defects`, `like new`, `100%`
 - `visible` ที่ไม่มี `evidence` = `inferred`
+- ค่าจาก AI ที่เป็นตัวพิมพ์เล็กทั้งหมด ให้ตัวแรกเป็นตัวใหญ่ (ค่าที่มีตัวใหญ่อยู่แล้ว และค่าที่ผู้ใช้พิมพ์ ไม่แก้)
 - `field` ซ้ำเก็บอันแรก ยกเว้น `defect`, `accessory`
 - ไม่มี `item_type` ให้สร้างเป็น `unknown`
 - ไม่เก็บรูป

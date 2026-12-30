@@ -290,3 +290,23 @@ func TestBuildDescription(t *testing.T) {
 		t.Errorf("BuildDescription() = %q, want %q", got, want)
 	}
 }
+
+// Capitalizing applies to AI values only; what the user typed is kept as is.
+func TestResolveConfirm_KeepsUserTypedCase(t *testing.T) {
+	claims := []Claim{
+		{ID: "1", Field: "item_type", Value: strPtr("Handbag")},
+		{ID: "2", Field: "age"},
+	}
+	got, err := ResolveConfirm(claims, []ConfirmAction{
+		{ID: "1", Action: ActionEdit, Value: "tote bag"},
+		{ID: "2", Action: ActionProvide, Value: "two years"},
+	})
+	if err != nil {
+		t.Fatalf("ResolveConfirm() error = %v", err)
+	}
+	for i, want := range []string{"tote bag", "two years"} {
+		if *got[i].FinalValue != want {
+			t.Errorf("FinalValue = %q, want %q", *got[i].FinalValue, want)
+		}
+	}
+}

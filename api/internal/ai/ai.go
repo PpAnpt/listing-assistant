@@ -109,7 +109,9 @@ const defaultCallTimeout = 30 * time.Second
 const prompt = `Look at this photo of a secondhand item and summarize it as JSON matching the given schema.
 
 Rules:
-- Only report what is visible in the photo (source=visible) or what can be reasonably inferred from what is visible (source=inferred). Never guess without basis.
+- Only report what is visible in the photo or what can be reasonably inferred from what is visible. Never guess without basis.
+- source=visible: only for what can be seen directly in the photo, such as shape, color, printed text, or a logo.
+- source=inferred: anything you work out rather than see, such as judging the material from how the surface looks, or naming a model or material from what you know about the brand's products. When in doubt, use inferred.
 - Never claim the item is authentic, genuine, fully working, works properly, has no defects, has never been repaired, is like new, or is in 100% condition — a photo alone cannot confirm any of that.
 - field=defect: only include damage that is actually visible in the photo, e.g. scratches, dents, cracks, stains. If no defect is visible, do not create this claim.
 - field=item_type, brand, color, material: always include these whenever they are visible in the photo. If not visible or uncertain, do not guess — do not create that claim.
@@ -239,6 +241,10 @@ func classifyCallErr(err error) *Error {
 		switch apiErr.Code {
 		case 400, 401, 403:
 			return &Error{Code: CodeUnavailable, Err: err, permanent: true}
+		}
+		// Gemini's own deadline arrives as an API error, not as context.DeadlineExceeded.
+		if apiErr.Code == 504 || apiErr.Status == "DEADLINE_EXCEEDED" {
+			return &Error{Code: CodeTimeout, Err: err}
 		}
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
