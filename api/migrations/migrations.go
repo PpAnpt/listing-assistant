@@ -1,4 +1,4 @@
-// Package migrations ฝังไฟล์ SQL ของ migration ไว้ในตัวโปรแกรมด้วย go:embed
+// Package migrations embeds the migration SQL files into the binary via go:embed
 package migrations
 
 import _ "embed"

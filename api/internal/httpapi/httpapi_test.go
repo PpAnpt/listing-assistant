@@ -23,8 +23,9 @@ import (
 type fakeStore struct {
 	pingErr error
 
-	createFn func(ctx context.Context, category, aiMode string, modelName *string, latencyMs *int, claims []rules.Claim) (*listing.Listing, error)
-	getFn    func(ctx context.Context, id string) (*listing.Listing, error)
+	createFn  func(ctx context.Context, category, aiMode string, modelName *string, latencyMs *int, claims []rules.Claim) (*listing.Listing, error)
+	getFn     func(ctx context.Context, id string) (*listing.Listing, error)
+	confirmFn func(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction) (string, string, error)
 }
 
 func (f *fakeStore) Ping(ctx context.Context) error { return f.pingErr }
@@ -35,6 +36,10 @@ func (f *fakeStore) CreateListing(ctx context.Context, category, aiMode string, 
 
 func (f *fakeStore) GetListing(ctx context.Context, id string) (*listing.Listing, error) {
 	return f.getFn(ctx, id)
+}
+
+func (f *fakeStore) ConfirmListing(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction) (string, string, error) {
+	return f.confirmFn(ctx, id, secondsSpent, actions)
 }
 
 type fakeAnalyzer struct {
@@ -148,9 +153,10 @@ func TestHandleCreateDraft_NotAnImage(t *testing.T) {
 	}
 }
 
-func TestHandleCreateDraft_TooLarge(t *testing.T) {
+func TestHandleCreateDraft_TooLargeForRequest(t *testing.T) {
 	s := NewServer(&fakeStore{}, &fakeAnalyzer{}, "mock", "")
-	big := jpegSignature + strings.Repeat("x", maxUploadBytes+1)
+	// Exceeds even the buffered request cap, so http.MaxBytesReader itself rejects it.
+	big := jpegSignature + strings.Repeat("x", maxRequestBytes+1)
 	body, contentType := multipartImageBody(t, "image", big)
 	req := httptest.NewRequest(http.MethodPost, "/api/drafts", body)
 	req.Header.Set("Content-Type", contentType)
@@ -163,6 +169,49 @@ func TestHandleCreateDraft_TooLarge(t *testing.T) {
 	}
 	if got := decodeError(t, rec).Error.Code; got != "file_too_large" {
 		t.Errorf("code = %q, want file_too_large", got)
+	}
+}
+
+func TestHandleCreateDraft_ImageOverImageLimitButWithinRequestBuffer(t *testing.T) {
+	s := NewServer(&fakeStore{}, &fakeAnalyzer{}, "mock", "")
+	// Over the 5 MB image limit, but still comfortably under maxRequestBytes once multipart
+	// overhead is added, so http.MaxBytesReader lets it through and the explicit image-size
+	// check below has to catch it instead.
+	data := jpegSignature + strings.Repeat("x", maxImageBytes+200*1024)
+	body, contentType := multipartImageBody(t, "image", data)
+	req := httptest.NewRequest(http.MethodPost, "/api/drafts", body)
+	req.Header.Set("Content-Type", contentType)
+	rec := httptest.NewRecorder()
+
+	s.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413, body=%s", rec.Code, rec.Body.String())
+	}
+	if got := decodeError(t, rec).Error.Code; got != "file_too_large" {
+		t.Errorf("code = %q, want file_too_large", got)
+	}
+}
+
+func TestHandleCreateDraft_ImageJustUnderLimitSucceeds(t *testing.T) {
+	analyzer := &fakeAnalyzer{result: &ai.DraftResult{Category: "phone"}}
+	st := &fakeStore{createFn: func(ctx context.Context, category, aiMode string, modelName *string, latencyMs *int, claims []rules.Claim) (*listing.Listing, error) {
+		return &listing.Listing{ID: validUUID, Status: "reviewing", Category: category, AIMode: aiMode}, nil
+	}}
+	s := NewServer(st, analyzer, "mock", "")
+
+	// Just under the 5 MB image limit; multipart overhead alone used to be enough to push a
+	// request like this over a single 5 MB http.MaxBytesReader cap and get it wrongly rejected.
+	data := jpegSignature + strings.Repeat("x", maxImageBytes-1024)
+	body, contentType := multipartImageBody(t, "image", data)
+	req := httptest.NewRequest(http.MethodPost, "/api/drafts", body)
+	req.Header.Set("Content-Type", contentType)
+	rec := httptest.NewRecorder()
+
+	s.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201, body=%s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -244,6 +293,86 @@ func TestHandleGetListing_NotFound(t *testing.T) {
 	}
 	if got := decodeError(t, rec).Error.Code; got != "not_found" {
 		t.Errorf("code = %q, want not_found", got)
+	}
+}
+
+// ---- PUT /api/listings/{id} ----
+
+func TestHandleConfirmListing_Success(t *testing.T) {
+	st := &fakeStore{confirmFn: func(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction) (string, string, error) {
+		if secondsSpent != 95 || len(actions) != 1 || actions[0].Action != "accept" {
+			t.Errorf("unexpected args: secondsSpent=%d actions=%+v", secondsSpent, actions)
+		}
+		return "Phone Samsung", "Item type: Phone", nil
+	}}
+	s := NewServer(st, &fakeAnalyzer{}, "mock", "")
+
+	reqBody := `{"secondsSpent":95,"claims":[{"id":"c1","action":"accept","value":""}]}`
+	req := httptest.NewRequest(http.MethodPut, "/api/listings/"+validUUID, strings.NewReader(reqBody))
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+	}
+	var got confirmResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got.Status != "confirmed" || got.Title != "Phone Samsung" {
+		t.Errorf("got = %+v", got)
+	}
+}
+
+func TestHandleConfirmListing_MalformedBody(t *testing.T) {
+	s := NewServer(&fakeStore{}, &fakeAnalyzer{}, "mock", "")
+
+	req := httptest.NewRequest(http.MethodPut, "/api/listings/"+validUUID, strings.NewReader("{not json"))
+	rec := httptest.NewRecorder()
+	s.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+	if got := decodeError(t, rec).Error.Code; got != "invalid_request" {
+		t.Errorf("code = %q, want invalid_request", got)
+	}
+}
+
+func TestHandleConfirmListing_Errors(t *testing.T) {
+	tests := []struct {
+		name       string
+		err        error
+		wantStatus int
+		wantCode   string
+	}{
+		{"not found", store.ErrNotFound, http.StatusNotFound, "not_found"},
+		{"already confirmed", store.ErrAlreadyConfirmed, http.StatusConflict, "already_confirmed"},
+		{"invalid_request", &listing.ConfirmError{Code: "invalid_request", Message: "x"}, http.StatusBadRequest, "invalid_request"},
+		{"invalid_action", &listing.ConfirmError{Code: "invalid_action", Message: "x"}, http.StatusUnprocessableEntity, "invalid_action"},
+		{"invalid_value", &listing.ConfirmError{Code: "invalid_value", Message: "x"}, http.StatusUnprocessableEntity, "invalid_value"},
+		{"unresolved_claims", &listing.ConfirmError{Code: "unresolved_claims", Message: "x"}, http.StatusUnprocessableEntity, "unresolved_claims"},
+		{"missing_required", &listing.ConfirmError{Code: "missing_required", Message: "x"}, http.StatusUnprocessableEntity, "missing_required"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := &fakeStore{confirmFn: func(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction) (string, string, error) {
+				return "", "", tt.err
+			}}
+			s := NewServer(st, &fakeAnalyzer{}, "mock", "")
+
+			reqBody := `{"secondsSpent":0,"claims":[]}`
+			req := httptest.NewRequest(http.MethodPut, "/api/listings/"+validUUID, strings.NewReader(reqBody))
+			rec := httptest.NewRecorder()
+			s.Routes().ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d, body=%s", rec.Code, tt.wantStatus, rec.Body.String())
+			}
+			if got := decodeError(t, rec).Error.Code; got != tt.wantCode {
+				t.Errorf("code = %q, want %q", got, tt.wantCode)
+			}
+		})
 	}
 }
 

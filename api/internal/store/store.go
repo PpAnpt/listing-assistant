@@ -1,4 +1,4 @@
-// Package store จัดการ connection pool ของ PostgreSQL, migration, และ query ของ listing/claims
+// Package store manages the PostgreSQL connection pool, migrations, and listing/claims queries
 package store
 
 import (
@@ -14,7 +14,10 @@ import (
 	"listing-assistant/api/migrations"
 )
 
-var ErrNotFound = errors.New("store: listing not found")
+var (
+	ErrNotFound         = errors.New("store: listing not found")
+	ErrAlreadyConfirmed = errors.New("store: listing already confirmed")
+)
 
 type Store struct {
 	Pool *pgxpool.Pool
@@ -36,7 +39,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 	return nil
 }
 
-// Ping ใช้เช็กว่าฐานข้อมูลยังเชื่อมต่อได้ สำหรับ /healthz
+// Ping checks whether the database is still reachable, for /healthz
 func (s *Store) Ping(ctx context.Context) error {
 	return s.Pool.Ping(ctx)
 }
@@ -45,7 +48,7 @@ func (s *Store) Close() {
 	s.Pool.Close()
 }
 
-// CreateListing บันทึก listing ร่างใหม่ + claims ทั้งหมดในธุรกรรมเดียว ไม่เก็บรูป
+// CreateListing saves a new draft listing and all of its claims in a single transaction. No image is ever persisted.
 func (s *Store) CreateListing(ctx context.Context, category, aiMode string, modelName *string, latencyMs *int, claims []rules.Claim) (*listing.Listing, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
@@ -103,7 +106,7 @@ func (s *Store) CreateListing(ctx context.Context, category, aiMode string, mode
 	return result, nil
 }
 
-// GetListing อ่าน listing + claims ตาม id (เรียง claims ตาม position)
+// GetListing reads a listing and its claims by id (claims ordered by position)
 func (s *Store) GetListing(ctx context.Context, id string) (*listing.Listing, error) {
 	var l listing.Listing
 	var finalTitle, finalDescription string
@@ -147,4 +150,88 @@ func (s *Store) GetListing(ctx context.Context, id string) (*listing.Listing, er
 	}
 
 	return &l, nil
+}
+
+// ConfirmListing locks the listing row with SELECT ... FOR UPDATE to prevent two concurrent confirm requests,
+// then validates and applies every claim's action (internal/listing.ResolveConfirm) before persisting the result
+func (s *Store) ConfirmListing(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction) (title, description string, err error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return "", "", fmt.Errorf("store: begin tx: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var status string
+	err = tx.QueryRow(ctx, `SELECT status FROM listings WHERE id = $1 FOR UPDATE`, id).Scan(&status)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", "", ErrNotFound
+		}
+		return "", "", fmt.Errorf("store: lock listing: %w", err)
+	}
+	if status == listing.StatusConfirmed {
+		return "", "", ErrAlreadyConfirmed
+	}
+
+	rows, err := tx.Query(ctx,
+		`SELECT id, field, value, source, evidence FROM claims WHERE listing_id = $1 ORDER BY position`,
+		id,
+	)
+	if err != nil {
+		return "", "", fmt.Errorf("store: get claims: %w", err)
+	}
+	var claims []listing.Claim
+	for rows.Next() {
+		var c listing.Claim
+		if err := rows.Scan(&c.ID, &c.Field, &c.Value, &c.Source, &c.Evidence); err != nil {
+			rows.Close()
+			return "", "", fmt.Errorf("store: scan claim: %w", err)
+		}
+		claims = append(claims, c)
+	}
+	rowsErr := rows.Err()
+	rows.Close()
+	if rowsErr != nil {
+		return "", "", fmt.Errorf("store: read claims: %w", rowsErr)
+	}
+
+	resolved, err := listing.ResolveConfirm(claims, actions)
+	if err != nil {
+		return "", "", err
+	}
+
+	title = listing.BuildTitle(resolved)
+	description = listing.BuildDescription(resolved)
+
+	fieldsEdited := 0
+	for _, c := range resolved {
+		if c.ReviewStatus == listing.ReviewEdited || c.ReviewStatus == listing.ReviewProvided {
+			fieldsEdited++
+		}
+	}
+
+	for _, c := range resolved {
+		_, err = tx.Exec(ctx,
+			`UPDATE claims SET source = $1, final_value = $2, review_status = $3 WHERE id = $4`,
+			c.Source, c.FinalValue, c.ReviewStatus, c.ID,
+		)
+		if err != nil {
+			return "", "", fmt.Errorf("store: update claim: %w", err)
+		}
+	}
+
+	_, err = tx.Exec(ctx,
+		`UPDATE listings
+		 SET status = $1, final_title = $2, final_description = $3, seconds_spent = $4, fields_edited = $5, confirmed_at = now()
+		 WHERE id = $6`,
+		listing.StatusConfirmed, title, description, secondsSpent, fieldsEdited, id,
+	)
+	if err != nil {
+		return "", "", fmt.Errorf("store: update listing: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return "", "", fmt.Errorf("store: commit tx: %w", err)
+	}
+	return title, description, nil
 }

@@ -27,7 +27,69 @@ func TestMockAnalyzer(t *testing.T) {
 	}
 }
 
-// textResponse ประกอบ *genai.GenerateContentResponse ที่ Text() คืนค่า text ที่ให้มา
+func TestNewFromEnv(t *testing.T) {
+	t.Run("empty AI_MODE defaults to mock", func(t *testing.T) {
+		t.Setenv("AI_MODE", "")
+		a, err := NewFromEnv()
+		if err != nil {
+			t.Fatalf("NewFromEnv() error = %v", err)
+		}
+		if _, ok := a.(*MockAnalyzer); !ok {
+			t.Errorf("got %T, want *MockAnalyzer", a)
+		}
+	})
+
+	t.Run("mock", func(t *testing.T) {
+		t.Setenv("AI_MODE", "mock")
+		a, err := NewFromEnv()
+		if err != nil {
+			t.Fatalf("NewFromEnv() error = %v", err)
+		}
+		if _, ok := a.(*MockAnalyzer); !ok {
+			t.Errorf("got %T, want *MockAnalyzer", a)
+		}
+	})
+
+	t.Run("gemini with full config", func(t *testing.T) {
+		t.Setenv("AI_MODE", "gemini")
+		t.Setenv("GEMINI_API_KEY", "test-key")
+		t.Setenv("GEMINI_MODEL", "test-model")
+		a, err := NewFromEnv()
+		if err != nil {
+			t.Fatalf("NewFromEnv() error = %v", err)
+		}
+		if _, ok := a.(*GeminiAnalyzer); !ok {
+			t.Errorf("got %T, want *GeminiAnalyzer", a)
+		}
+	})
+
+	t.Run("gemini missing GEMINI_API_KEY errors", func(t *testing.T) {
+		t.Setenv("AI_MODE", "gemini")
+		t.Setenv("GEMINI_API_KEY", "")
+		t.Setenv("GEMINI_MODEL", "test-model")
+		if _, err := NewFromEnv(); err == nil {
+			t.Fatalf("NewFromEnv() error = nil, want an error")
+		}
+	})
+
+	t.Run("gemini missing GEMINI_MODEL errors", func(t *testing.T) {
+		t.Setenv("AI_MODE", "gemini")
+		t.Setenv("GEMINI_API_KEY", "test-key")
+		t.Setenv("GEMINI_MODEL", "")
+		if _, err := NewFromEnv(); err == nil {
+			t.Fatalf("NewFromEnv() error = nil, want an error")
+		}
+	})
+
+	t.Run("unknown AI_MODE errors, no silent fallback", func(t *testing.T) {
+		t.Setenv("AI_MODE", "banana")
+		if _, err := NewFromEnv(); err == nil {
+			t.Fatalf("NewFromEnv() error = nil, want an error")
+		}
+	})
+}
+
+// textResponse builds a *genai.GenerateContentResponse whose Text() returns the given text
 func textResponse(text string) *genai.GenerateContentResponse {
 	return &genai.GenerateContentResponse{
 		Candidates: []*genai.Candidate{
@@ -38,7 +100,7 @@ func textResponse(text string) *genai.GenerateContentResponse {
 
 const validJSON = `{"category":"phone","claims":[{"field":"item_type","value":"Phone","source":"visible","evidence":"screen visible"}]}`
 
-// fakeGenerate เล่น response/error ที่เตรียมไว้ทีละตัวตามลำดับการเรียก
+// fakeGenerate plays back prepared responses/errors one at a time, in call order
 type fakeGenerate struct {
 	calls     int
 	responses []*genai.GenerateContentResponse

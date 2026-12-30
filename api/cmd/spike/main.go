@@ -1,4 +1,4 @@
-// cmd/spike ทดลองส่งรูป 1 รูปให้ Gemini ผ่าน internal/ai แล้วพิมพ์ claims ที่ได้ ยังไม่ต่อกับ API จริง
+// cmd/spike sends one photo to Gemini through internal/ai and prints the resulting claims; not wired to the real API yet
 package main
 
 import (
@@ -27,7 +27,7 @@ func mimeTypeFor(path string) (string, error) {
 	case ".webp":
 		return "image/webp", nil
 	default:
-		return "", fmt.Errorf("นามสกุลไฟล์ไม่รองรับ (รองรับ jpeg/png/webp เท่านั้น): %s", path)
+		return "", fmt.Errorf("unsupported file extension (only jpeg/png/webp are supported): %s", path)
 	}
 }
 
@@ -38,16 +38,16 @@ func main() {
 	imagePath := os.Args[1]
 
 	if err := godotenv.Load("../.env"); err != nil {
-		log.Printf("spike: ไม่พบ ../.env ใช้ environment variable ที่มีอยู่แทน: %v", err)
+		log.Printf("spike: ../.env not found, falling back to existing environment variables: %v", err)
 	}
 
 	apiKey := os.Getenv("GEMINI_API_KEY")
 	if apiKey == "" {
-		log.Fatalf("spike: ไม่พบ GEMINI_API_KEY ใน environment")
+		log.Fatalf("spike: GEMINI_API_KEY not found in environment")
 	}
 	model := os.Getenv("GEMINI_MODEL")
 	if model == "" {
-		log.Fatalf("spike: ไม่พบ GEMINI_MODEL ใน environment")
+		log.Fatalf("spike: GEMINI_MODEL not found in environment")
 	}
 
 	mimeType, err := mimeTypeFor(imagePath)
@@ -57,12 +57,12 @@ func main() {
 
 	imageBytes, err := os.ReadFile(imagePath)
 	if err != nil {
-		log.Fatalf("spike: อ่านไฟล์รูปไม่สำเร็จ: %v", err)
+		log.Fatalf("spike: failed to read image file: %v", err)
 	}
 
 	analyzer, err := ai.NewGeminiAnalyzer(apiKey, model)
 	if err != nil {
-		log.Fatalf("spike: สร้าง analyzer ไม่สำเร็จ: %v", err)
+		log.Fatalf("spike: failed to create analyzer: %v", err)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -72,14 +72,14 @@ func main() {
 	result, err := analyzer.Analyze(ctx, imageBytes, mimeType)
 	elapsed := time.Since(start)
 	if err != nil {
-		log.Fatalf("spike: เรียก Gemini ไม่สำเร็จ (ใช้เวลา %s): %v", elapsed, err)
+		log.Fatalf("spike: Gemini call failed (took %s): %v", elapsed, err)
 	}
 
 	out, err := json.MarshalIndent(result, "", "  ")
 	if err != nil {
-		log.Fatalf("spike: marshal ผลลัพธ์ไม่สำเร็จ: %v", err)
+		log.Fatalf("spike: failed to marshal result: %v", err)
 	}
 
 	fmt.Println(string(out))
-	fmt.Printf("\n--- ใช้เวลา: %s ---\n", elapsed)
+	fmt.Printf("\n--- took: %s ---\n", elapsed)
 }

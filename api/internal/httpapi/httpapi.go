@@ -1,4 +1,4 @@
-// Package httpapi เป็น HTTP layer ของ API ตาม docs/api.md
+// Package httpapi is the API's HTTP layer, per docs/api.md
 package httpapi
 
 import (
@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"regexp"
 	"time"
@@ -17,26 +18,34 @@ import (
 	"listing-assistant/api/internal/store"
 )
 
-// maxUploadBytes คือขนาดรูปสูงสุดตาม docs/api.md (5 MB)
-const maxUploadBytes = 5 << 20
+const (
+	// maxImageBytes is the maximum image size per docs/api.md (5 MB)
+	maxImageBytes = 5 << 20
+	// maxRequestBytes bounds the whole multipart request body. It's larger than maxImageBytes to leave
+	// room for multipart headers/boundaries, which http.MaxBytesReader counts as part of the body too;
+	// the image itself is still checked against maxImageBytes after it's read.
+	maxRequestBytes = maxImageBytes + (1 << 20)
+)
 
-// Pinger เช็กว่าฐานข้อมูลยังเชื่อมต่อได้
+// Pinger checks whether the database is still reachable
 type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
-// ListingStore คือ dependency ของชั้น httpapi ต่อ DB (แยก interface เพื่อเทสต์ด้วย fake ได้โดยไม่ต่อ Postgres จริง)
+// ListingStore is httpapi's dependency on the DB layer, kept as its own interface so handlers
+// can be unit-tested with a fake instead of a real Postgres
 type ListingStore interface {
 	Pinger
 	CreateListing(ctx context.Context, category, aiMode string, modelName *string, latencyMs *int, claims []rules.Claim) (*listing.Listing, error)
 	GetListing(ctx context.Context, id string) (*listing.Listing, error)
+	ConfirmListing(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction) (title, description string, err error)
 }
 
 type Server struct {
 	Store       ListingStore
 	Analyzer    ai.Analyzer
 	AIMode      string
-	GeminiModel string // ว่างถ้า AIMode != "gemini"
+	GeminiModel string // empty when AIMode != "gemini"
 }
 
 func NewServer(db ListingStore, analyzer ai.Analyzer, aiMode, geminiModel string) *Server {
@@ -48,6 +57,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
 	mux.HandleFunc("POST /api/drafts", s.handleCreateDraft)
 	mux.HandleFunc("GET /api/listings/{id}", s.handleGetListing)
+	mux.HandleFunc("PUT /api/listings/{id}", s.handleConfirmListing)
 	return mux
 }
 
@@ -75,9 +85,9 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 // ---- POST /api/drafts ----
 
 func (s *Server) handleCreateDraft(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
 
-	if err := r.ParseMultipartForm(maxUploadBytes); err != nil {
+	if err := r.ParseMultipartForm(maxRequestBytes); err != nil {
 		if isTooLarge(err) {
 			writeError(w, http.StatusRequestEntityTooLarge, "file_too_large", "image exceeds 5 MB")
 			return
@@ -105,6 +115,10 @@ func (s *Server) handleCreateDraft(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_file", "could not read image")
 		return
 	}
+	if len(data) > maxImageBytes {
+		writeError(w, http.StatusRequestEntityTooLarge, "file_too_large", "image exceeds 5 MB")
+		return
+	}
 
 	mimeType, ok := sniffImageType(data)
 	if !ok {
@@ -129,6 +143,7 @@ func (s *Server) handleCreateDraft(w http.ResponseWriter, r *http.Request) {
 
 	l, err := s.Store.CreateListing(r.Context(), category, s.AIMode, modelName, &latencyMs, claims)
 	if err != nil {
+		log.Printf("httpapi: create listing: %v", err)
 		writeError(w, http.StatusInternalServerError, "internal", "could not save listing")
 		return
 	}
@@ -142,6 +157,8 @@ func isTooLarge(err error) bool {
 }
 
 func writeAIError(w http.ResponseWriter, err error) {
+	log.Printf("httpapi: ai error: %v", err)
+
 	var aiErr *ai.Error
 	if errors.As(err, &aiErr) {
 		switch aiErr.Code {
@@ -159,8 +176,8 @@ func writeAIError(w http.ResponseWriter, err error) {
 	writeError(w, http.StatusInternalServerError, "internal", "unexpected AI error")
 }
 
-// sniffImageType ตรวจชนิดไฟล์จากเนื้อไฟล์ (ไม่ใช่นามสกุลหรือ Content-Type ที่ client ส่งมา)
-// net/http.DetectContentType ไม่รู้จัก webp เลยเช็ก signature เองทั้ง 3 ชนิด
+// sniffImageType checks the file type from its content (not the extension or the client-sent Content-Type).
+// net/http.DetectContentType doesn't recognize webp, so all 3 signatures are checked by hand.
 func sniffImageType(data []byte) (string, bool) {
 	switch {
 	case len(data) >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF:
@@ -191,11 +208,86 @@ func (s *Server) handleGetListing(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "not_found", "listing not found")
 			return
 		}
+		log.Printf("httpapi: get listing: %v", err)
 		writeError(w, http.StatusInternalServerError, "internal", "could not load listing")
 		return
 	}
 
 	writeJSON(w, http.StatusOK, l)
+}
+
+// ---- PUT /api/listings/{id} ----
+
+type confirmRequest struct {
+	SecondsSpent int `json:"secondsSpent"`
+	Claims       []struct {
+		ID     string `json:"id"`
+		Action string `json:"action"`
+		Value  string `json:"value"`
+	} `json:"claims"`
+}
+
+type confirmResponse struct {
+	ID          string `json:"id"`
+	Status      string `json:"status"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+}
+
+func (s *Server) handleConfirmListing(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !uuidPattern.MatchString(id) {
+		writeError(w, http.StatusNotFound, "not_found", "listing not found")
+		return
+	}
+
+	var req confirmRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "malformed request body")
+		return
+	}
+
+	actions := make([]listing.ConfirmAction, len(req.Claims))
+	for i, c := range req.Claims {
+		actions[i] = listing.ConfirmAction{ID: c.ID, Action: c.Action, Value: c.Value}
+	}
+
+	title, description, err := s.Store.ConfirmListing(r.Context(), id, req.SecondsSpent, actions)
+	if err != nil {
+		writeConfirmError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, confirmResponse{
+		ID:          id,
+		Status:      listing.StatusConfirmed,
+		Title:       title,
+		Description: description,
+	})
+}
+
+func writeConfirmError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "listing not found")
+	case errors.Is(err, store.ErrAlreadyConfirmed):
+		writeError(w, http.StatusConflict, "already_confirmed", "listing is already confirmed")
+	default:
+		var confirmErr *listing.ConfirmError
+		if errors.As(err, &confirmErr) {
+			writeError(w, confirmHTTPStatus(confirmErr.Code), confirmErr.Code, confirmErr.Message)
+			return
+		}
+		log.Printf("httpapi: confirm listing: %v", err)
+		writeError(w, http.StatusInternalServerError, "internal", "could not confirm listing")
+	}
+}
+
+func confirmHTTPStatus(code string) int {
+	if code == "invalid_request" {
+		return http.StatusBadRequest
+	}
+	return http.StatusUnprocessableEntity // invalid_action, invalid_value, unresolved_claims, missing_required
 }
 
 // ---- helpers ----
