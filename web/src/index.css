@@ -189,7 +189,6 @@ input:focus-visible + .button {
   min-height: 18rem;
   border-radius: 12px;
   background: var(--bg);
-  overflow: hidden;
 }
 
 img {
@@ -210,6 +209,9 @@ img {
 }
 
 .review-photo {
+  justify-self: center;
+  border: 1px solid var(--border);
+  border-radius: 16px;
   position: sticky;
   top: 1rem;
 }

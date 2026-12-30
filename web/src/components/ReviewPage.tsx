@@ -43,9 +43,7 @@ export function ReviewPage({ listing, file, onConfirmed }: Props) {
 
   return (
     <div className="review">
-      <div className="review-photo card">
-        <PhotoPreview file={file} />
-      </div>
+      <PhotoPreview file={file} className="review-photo" />
       {/* Enter in a text box must not confirm the listing, so only the button submits. */}
       <form
         onSubmit={handleSubmit}

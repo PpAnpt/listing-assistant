@@ -40,9 +40,13 @@ export function UploadForm({ onUploaded }: { onUploaded: (listing: Listing, file
     <div className="upload">
       <h1>Sell it with facts you checked</h1>
       <form className="card upload-card" onSubmit={handleSubmit}>
-        <div className="photo-frame">
-          {file ? <PhotoPreview file={file} /> : <p className="muted">No photo selected</p>}
-        </div>
+        {file ? (
+          <PhotoPreview file={file} />
+        ) : (
+          <div className="photo-frame">
+            <p className="muted">No photo selected</p>
+          </div>
+        )}
         <input
           id="photo"
           className="visually-hidden"
