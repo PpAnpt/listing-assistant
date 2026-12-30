@@ -1,5 +1,5 @@
 // The only module that calls fetch.
-import type { ErrorCode, ErrorResponse, Listing } from './types'
+import type { ConfirmRequest, ConfirmResponse, ErrorCode, ErrorResponse, Listing } from './types'
 
 // The backend may try the AI twice at 30 s each, so wait a bit longer than that.
 const TIMEOUT_MS = 70_000
@@ -28,6 +28,14 @@ export async function createDraft(image: File): Promise<Listing> {
   form.append('image', image)
   // No Content-Type header: the browser adds it with the multipart boundary.
   return request<Listing>('/api/drafts', { method: 'POST', body: form })
+}
+
+export async function confirmListing(id: string, body: ConfirmRequest): Promise<ConfirmResponse> {
+  return request<ConfirmResponse>(`/api/listings/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
 }
 
 async function request<T>(path: string, init: RequestInit): Promise<T> {

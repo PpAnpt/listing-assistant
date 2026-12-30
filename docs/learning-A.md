@@ -21,3 +21,10 @@
 ```powershell
 docker run --rm -v "${PWD}/web:/src:ro" node:24-alpine sh -c 'mkdir /tmp/web && cd /src && tar --exclude=./node_modules --exclude=./dist --exclude="*.local" -cf - . | tar -xf - -C /tmp/web && cd /tmp/web && npm ci && npm run lint'
 ```
+
+## หน้าตรวจข้อมูล (P5, #6)
+- logic การตรวจอยู่ใน `web/src/lib/review.ts` (ไม่มี React) จึง test ได้ตรง ๆ
+- นับความยาวด้วย `[...value.trim()].length` ให้ตรงกับ backend ที่นับเป็น rune
+- กันส่งซ้ำด้วย `useRef` เพราะกดสองครั้งใน tick เดียวกัน state ยังไม่อัปเดต (เจอจริง: ส่ง PUT 2 ครั้ง)
+- ถ้า `PUT` error สิ่งที่เลือกไว้ยังอยู่ เพราะ state อยู่ใน `ReviewPage` ซึ่งไม่ถูก unmount
+- ถ้า Vite dev server ให้หน้าว่างหลังแก้ไฟล์ และ console บอกว่าไม่มี `default` export ให้ restart dev server (เจอครั้งหนึ่ง: cache ไฟล์ตอนยังเขียนไม่เสร็จ)

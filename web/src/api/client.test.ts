@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createDraft } from './client'
+import { confirmListing, createDraft } from './client'
 
 const image = new File(['x'], 'photo.png', { type: 'image/png' })
 
@@ -46,5 +46,20 @@ describe('createDraft', () => {
   it('handles a timeout', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new DOMException('', 'TimeoutError')))
     await expect(createDraft(image)).rejects.toThrow('took too long')
+  })
+})
+
+describe('confirmListing', () => {
+  it('sends the request as JSON with PUT', async () => {
+    const fetchMock = respond('{"id":"abc","status":"confirmed","title":"T","description":""}', 200)
+    const body = { secondsSpent: 5, claims: [{ id: '1', action: 'accept' as const, value: '' }] }
+
+    await expect(confirmListing('abc', body)).resolves.toMatchObject({ title: 'T' })
+
+    const [path, init] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/listings/abc')
+    expect(init.method).toBe('PUT')
+    expect(init.headers).toEqual({ 'Content-Type': 'application/json' })
+    expect(JSON.parse(init.body as string)).toEqual(body)
   })
 })

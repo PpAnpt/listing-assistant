@@ -1,32 +1,31 @@
 import { useState } from 'react'
-import type { Listing } from './api/types'
+import type { ConfirmResponse, Listing } from './api/types'
+import { Header } from './components/Header'
+import { ReviewPage } from './components/ReviewPage'
 import { UploadForm } from './components/UploadForm'
 
 export default function App() {
-  // Kept here so the review page (next task) can use it.
-  const [listing, setListing] = useState<Listing | null>(null)
+  const [draft, setDraft] = useState<{ listing: Listing; file: File } | null>(null)
+  const [result, setResult] = useState<ConfirmResponse | null>(null)
 
   return (
-    <main>
-      <h1>Listing Assistant</h1>
-      {listing ? (
-        <section>
-          <h2>Draft created</h2>
-          {listing.aiMode === 'mock' && <p>Mock mode: these are sample results, not from your photo.</p>}
-          <ul>
-            {listing.claims.map((claim) => (
-              <li key={claim.id}>
-                <strong>{claim.field.replaceAll('_', ' ')}</strong>: {claim.value ?? 'unknown'}
-              </li>
-            ))}
-          </ul>
-          <button type="button" onClick={() => setListing(null)}>
-            Upload another photo
-          </button>
-        </section>
-      ) : (
-        <UploadForm onUploaded={setListing} />
-      )}
-    </main>
+    <>
+      <Header step={result ? 3 : draft ? 2 : 1} />
+      <main>
+        {result ? (
+          <section className="upload">
+            <h1>Your listing is ready</h1>
+            <div className="card">
+              <h2>{result.title}</h2>
+              <p className="description">{result.description}</p>
+            </div>
+          </section>
+        ) : draft ? (
+          <ReviewPage listing={draft.listing} file={draft.file} onConfirmed={setResult} />
+        ) : (
+          <UploadForm onUploaded={(listing, file) => setDraft({ listing, file })} />
+        )}
+      </main>
+    </>
   )
 }
