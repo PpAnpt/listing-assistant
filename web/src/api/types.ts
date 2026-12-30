@@ -27,6 +27,26 @@ export type ReviewStatus = 'pending' | 'accepted' | 'edited' | 'rejected' | 'pro
 
 export type AiMode = 'mock' | 'gemini'
 
+export type UserRole = 'user' | 'admin'
+
+export interface User {
+  id: string
+  email: string
+  displayName: string
+  role: UserRole
+}
+
+export interface RegisterRequest {
+  email: string
+  password: string
+  displayName: string
+}
+
+export interface LoginRequest {
+  email: string
+  password: string
+}
+
 export interface Claim {
   id: string
   field: ClaimField
@@ -77,6 +97,11 @@ export type ErrorCode =
   | 'invalid_value'
   | 'unresolved_claims'
   | 'missing_required'
+  | 'invalid_email'
+  | 'weak_password'
+  | 'email_taken'
+  | 'invalid_credentials'
+  | 'unauthorized'
   | 'internal'
   | 'ai_bad_output'
   | 'ai_unavailable'

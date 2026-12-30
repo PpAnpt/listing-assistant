@@ -1,5 +1,14 @@
 // The only module that calls fetch.
-import type { ConfirmRequest, ConfirmResponse, ErrorCode, ErrorResponse, Listing } from './types'
+import type {
+  ConfirmRequest,
+  ConfirmResponse,
+  ErrorCode,
+  ErrorResponse,
+  Listing,
+  LoginRequest,
+  RegisterRequest,
+  User,
+} from './types'
 
 // The backend may try the AI twice at 30 s each, so wait a bit longer than that.
 const TIMEOUT_MS = 70_000
@@ -14,6 +23,11 @@ const ERROR_MESSAGES: Record<ErrorCode, string> = {
   invalid_value: 'One of the values is not valid.',
   unresolved_claims: 'Not all items have been reviewed yet.',
   missing_required: 'A required item is missing.',
+  invalid_email: 'Enter a valid email address.',
+  weak_password: 'Password must be 8-72 characters.',
+  email_taken: 'An account with this email already exists.',
+  invalid_credentials: 'Incorrect email or password.',
+  unauthorized: 'Please log in to continue.',
   internal: 'Something went wrong on the server. Please try again.',
   ai_bad_output: 'The AI returned a result we could not use. Please try again.',
   ai_unavailable: 'The AI service is unavailable. Please try again later.',
@@ -50,6 +64,38 @@ export async function confirmListing(id: string, body: ConfirmRequest): Promise<
     if (error instanceof ApiError && error.code === 'already_confirmed') {
       const listing = await request<Listing>(`/api/listings/${encodeURIComponent(id)}`, { method: 'GET' })
       return { id: listing.id, status: listing.status, title: listing.title, description: listing.description }
+    }
+    throw error
+  }
+}
+
+export async function register(body: RegisterRequest): Promise<User> {
+  return request<User>('/api/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export async function login(body: LoginRequest): Promise<User> {
+  return request<User>('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export async function logout(): Promise<void> {
+  await request<Record<string, never>>('/api/auth/logout', { method: 'POST' })
+}
+
+/** Returns the logged-in user, or null if no session is active. */
+export async function me(): Promise<User | null> {
+  try {
+    return await request<User>('/api/auth/me', { method: 'GET' })
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'unauthorized') {
+      return null
     }
     throw error
   }

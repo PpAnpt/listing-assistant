@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"listing-assistant/api/internal/ai"
+	"listing-assistant/api/internal/auth"
 	"listing-assistant/api/internal/listing"
 	"listing-assistant/api/internal/rules"
 	"listing-assistant/api/internal/store"
@@ -32,23 +33,29 @@ type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
-// ListingStore is httpapi's dependency on the DB layer, kept as its own interface so handlers
+// DataStore is httpapi's dependency on the DB layer, kept as its own interface so handlers
 // can be unit-tested with a fake instead of a real Postgres
-type ListingStore interface {
+type DataStore interface {
 	Pinger
 	CreateListing(ctx context.Context, category, aiMode string, modelName *string, latencyMs *int, claims []rules.Claim) (*listing.Listing, error)
 	GetListing(ctx context.Context, id string) (*listing.Listing, error)
 	ConfirmListing(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction) (title, description string, err error)
+
+	CreateUser(ctx context.Context, email, passwordHash, displayName, role string) (*auth.User, error)
+	VerifyLogin(ctx context.Context, email, password string) (*auth.User, error)
+	CreateSession(ctx context.Context, userID string) (token string, expiresAt time.Time, err error)
+	GetSessionUser(ctx context.Context, token string) (*auth.User, error)
+	DeleteSession(ctx context.Context, token string) error
 }
 
 type Server struct {
-	Store       ListingStore
+	Store       DataStore
 	Analyzer    ai.Analyzer
 	AIMode      string
 	GeminiModel string // empty when AIMode != "gemini"
 }
 
-func NewServer(db ListingStore, analyzer ai.Analyzer, aiMode, geminiModel string) *Server {
+func NewServer(db DataStore, analyzer ai.Analyzer, aiMode, geminiModel string) *Server {
 	return &Server{Store: db, Analyzer: analyzer, AIMode: aiMode, GeminiModel: geminiModel}
 }
 
@@ -58,6 +65,10 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/drafts", s.handleCreateDraft)
 	mux.HandleFunc("GET /api/listings/{id}", s.handleGetListing)
 	mux.HandleFunc("PUT /api/listings/{id}", s.handleConfirmListing)
+	mux.HandleFunc("POST /api/auth/register", s.handleRegister)
+	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
+	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
+	mux.HandleFunc("GET /api/auth/me", s.handleMe)
 	return mux
 }
 

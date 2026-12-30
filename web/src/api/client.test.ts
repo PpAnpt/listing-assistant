@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { confirmListing, createDraft } from './client'
+import { confirmListing, createDraft, login, logout, me, register } from './client'
 
 const image = new File(['x'], 'photo.png', { type: 'image/png' })
 
@@ -90,5 +90,70 @@ describe('confirmListing', () => {
       description: 'Stored description',
     })
     expect(calls).toEqual(['PUT /api/listings/abc', 'GET /api/listings/abc'])
+  })
+})
+
+describe('register', () => {
+  it('sends the form as JSON', async () => {
+    const fetchMock = respond('{"id":"u1","email":"a@b.com","displayName":"A","role":"user"}', 201)
+    const body = { email: 'a@b.com', password: 'goodpassword', displayName: 'A' }
+
+    await expect(register(body)).resolves.toMatchObject({ id: 'u1' })
+
+    const [path, init] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/auth/register')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body as string)).toEqual(body)
+  })
+
+  it('shows a readable message for a taken email', async () => {
+    respond('{"error":{"code":"email_taken","message":"taken"}}', 422)
+    await expect(register({ email: 'a@b.com', password: 'goodpassword', displayName: 'A' })).rejects.toThrow(
+      'already exists',
+    )
+  })
+})
+
+describe('login', () => {
+  it('sends the form as JSON with POST', async () => {
+    const fetchMock = respond('{"id":"u1","email":"a@b.com","displayName":"A","role":"user"}', 200)
+    await login({ email: 'a@b.com', password: 'goodpassword' })
+
+    const [path, init] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/auth/login')
+    expect(init.method).toBe('POST')
+  })
+
+  it('shows a readable message for wrong credentials', async () => {
+    respond('{"error":{"code":"invalid_credentials","message":"nope"}}', 401)
+    await expect(login({ email: 'a@b.com', password: 'wrong' })).rejects.toThrow('Incorrect email or password')
+  })
+})
+
+describe('logout', () => {
+  it('posts with no body', async () => {
+    const fetchMock = respond('{}', 200)
+    await logout()
+
+    const [path, init] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/auth/logout')
+    expect(init.method).toBe('POST')
+  })
+})
+
+describe('me', () => {
+  it('returns the user when logged in', async () => {
+    respond('{"id":"u1","email":"a@b.com","displayName":"A","role":"user"}', 200)
+    await expect(me()).resolves.toMatchObject({ id: 'u1' })
+  })
+
+  it('returns null when not logged in, instead of throwing', async () => {
+    respond('{"error":{"code":"unauthorized","message":"not logged in"}}', 401)
+    await expect(me()).resolves.toBeNull()
+  })
+
+  it('still throws for other errors', async () => {
+    respond('{"error":{"code":"internal","message":"boom"}}', 500)
+    await expect(me()).rejects.toThrow()
   })
 })

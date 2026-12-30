@@ -12,3 +12,10 @@
 
 - `.env.example` มีแค่ชื่อตัวแปรและค่าตัวอย่าง commit ได้ ส่วน `.env` มี key และรหัสจริง ห้าม commit เพราะ repo เป็น public
 - ใน container คำว่า `localhost` หมายถึง container นั้นเอง API ต้องต่อฐานข้อมูลด้วยชื่อ service ของ Compose กับพอร์ต 5432
+
+## v2 PR แรก: `feat/auth-accounts` (users/sessions)
+
+- `golang.org/x/crypto` เป็น indirect dependency อยู่แล้ว (ผ่าน pgx/genai) การ import `bcrypt` ตรง ๆ แค่เปลี่ยนบรรทัดใน go.mod จาก indirect เป็น direct ไม่ใช่การเพิ่ม library ใหม่จริง ๆ — ยังควรแจ้งทีมไว้เพราะเป็นของอ่อนไหว (hash รหัสผ่าน)
+- migration ใหม่ต้องรันกับ DB เดิมได้: ใช้ `CREATE TABLE IF NOT EXISTS` ทุกตาราง แล้วให้ `store.Migrate` รันทุกไฟล์ embed ตามลำดับ (ไม่ใช่แค่ไฟล์เดียว)
+- เพิ่ม `GET /api/auth/me` ที่ทุกหน้าเรียกตอนโหลด ทำให้ e2e test เดิม (`flow.spec.ts`) ที่นับจำนวน request `/api/*` พังเพราะมี GET แทรกเข้ามา (React StrictMode เรียก effect 2 รอบตอน dev ด้วย เลยเห็น GET 2 ครั้ง) — แก้โดยกรอง path `/api/auth/` ออกจากการนับ เพราะมันเป็นคนละเรื่องกับ flow ที่ทดสอบ
+- เครื่องนี้ไม่มี Microsoft Edge ให้รัน e2e ต้องสั่ง `E2E_CHANNEL=chrome npm run e2e` แทน (มี Google Chrome ติดตั้งอยู่)
