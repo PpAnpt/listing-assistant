@@ -1,0 +1,50 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createDraft } from './client'
+
+const image = new File(['x'], 'photo.png', { type: 'image/png' })
+
+function respond(body: string, status: number) {
+  const fetchMock = vi.fn().mockResolvedValue(new Response(body, { status }))
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('createDraft', () => {
+  it('sends the image as FormData without setting headers', async () => {
+    const fetchMock = respond('{"id":"abc","claims":[]}', 201)
+
+    await expect(createDraft(image)).resolves.toMatchObject({ id: 'abc' })
+
+    const [path, init] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/drafts')
+    expect(init.method).toBe('POST')
+    expect(init.headers).toBeUndefined()
+    expect((init.body as FormData).get('image')).toBeInstanceOf(File)
+  })
+
+  it('shows a readable message for an API error code', async () => {
+    respond('{"error":{"code":"ai_timeout","message":"AI service timed out"}}', 504)
+    await expect(createDraft(image)).rejects.toThrow('The AI took too long')
+  })
+
+  it.each([
+    ['', 500],
+    ['<html>Bad Gateway</html>', 502],
+    ['<html>ok</html>', 200],
+  ])('handles a non-JSON response %j with status %i', async (body, status) => {
+    respond(body, status)
+    await expect(createDraft(image)).rejects.toThrow(`HTTP ${status}`)
+  })
+
+  it('handles an unreachable server', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+    await expect(createDraft(image)).rejects.toThrow('Cannot reach the server')
+  })
+
+  it('handles a timeout', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new DOMException('', 'TimeoutError')))
+    await expect(createDraft(image)).rejects.toThrow('took too long')
+  })
+})

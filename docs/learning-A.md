@@ -1,0 +1,23 @@
+# บันทึกการเรียนรู้ (A) — หน้าอัปโหลด (P2, #2)
+
+## Vite proxy
+- `web/vite.config.ts` ส่ง `/api` และ `/healthz` ไปที่ `VITE_API_TARGET` (ค่าเริ่มต้น `http://localhost:8080`) เบราว์เซอร์จึงไม่ต้องใช้ CORS
+- เครื่องที่ใช้พอร์ตอื่นให้ตั้งใน `web/.env.local` (ถูก ignore ด้วย `*.local`)
+- ตอน backend ปิด proxy ตอบ 502 ที่ไม่มี JSON `client.ts` จึงต้องรับกรณีนี้เอง
+
+## API client
+- `src/api/client.ts` เป็นที่เดียวที่เรียก `fetch`
+- ส่ง `FormData` โดยไม่ตั้ง `Content-Type` เบราว์เซอร์ใส่ boundary ให้เอง
+- timeout 70 วินาที เพราะ backend ลอง Gemini ได้ 2 ครั้ง ครั้งละ 30 วินาที
+
+## Preview รูป
+- `PhotoPreview` สร้าง object URL ใน effect และ revoke ใน cleanup
+- ตั้ง `src` ผ่าน ref แทน `setState` ใน effect (lint เตือนว่า render ซ้ำ)
+
+## Windows Application Control บล็อก oxlint
+- `test` และ `build` รันบนเครื่องได้ แต่ `lint` ต้องรันใน Docker
+- รันจาก root ของ repo ใน PowerShell (โฟลเดอร์จริง mount แบบอ่านอย่างเดียว ไม่แตะ `node_modules` บนเครื่อง)
+
+```powershell
+docker run --rm -v "${PWD}/web:/src:ro" node:24-alpine sh -c 'mkdir /tmp/web && cd /src && tar --exclude=./node_modules --exclude=./dist --exclude="*.local" -cf - . | tar -xf - -C /tmp/web && cd /tmp/web && npm ci && npm run lint'
+```
