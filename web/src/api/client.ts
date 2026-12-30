@@ -6,6 +6,8 @@ import type {
   ErrorResponse,
   Listing,
   LoginRequest,
+  MarketListResponse,
+  MarketQuery,
   MyListingsResponse,
   RegisterRequest,
   User,
@@ -106,6 +108,16 @@ export async function showListing(id: string): Promise<Listing> {
 
 export async function myListings(): Promise<Listing[]> {
   return (await request<MyListingsResponse>('/api/me/listings', { method: 'GET' })).listings
+}
+
+export async function listMarket(query: MarketQuery = {}): Promise<MarketListResponse> {
+  const params = new URLSearchParams()
+  if (query.q) params.set('q', query.q)
+  if (query.category) params.set('category', query.category)
+  if (query.sort) params.set('sort', query.sort)
+  if (query.page) params.set('page', String(query.page))
+  const qs = params.toString()
+  return request<MarketListResponse>(`/api/market${qs ? `?${qs}` : ''}`, { method: 'GET' })
 }
 
 export async function register(body: RegisterRequest): Promise<User> {

@@ -172,6 +172,7 @@ The screenshots above come from `npm run screenshots -- <path to a photo>`, run 
 - No payment or price suggestion.
 - One photo per listing. For an anonymous (logged-out) draft, the photo is not stored, same as before. For a listing created while logged in, the photo is stored (stripped of EXIF/GPS, orientation corrected, re-encoded as JPEG) so it can be shown once published.
 - Selling (setting a price and publishing) requires an account; see [docs/api.md](docs/api.md) for the ownership and publish rules.
+- The public marketplace (`GET /api/market`, no login needed) only lists published, not-hidden listings: keyword search over title/description, a category filter, newest/price sort, 20 per page.
 - The AI can be wrong, and results differ between runs. The review step is the safeguard.
 - The banned-phrase check is a plain text match on AI values. It does not check the evidence text or what the seller types, and it also drops honest wording such as "genuine leather".
 - Reloading the page or using the browser's Back button loses the listing on screen. There is no page to reopen saved listings.

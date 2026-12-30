@@ -12,9 +12,19 @@ interface Props {
   onAccountClick: () => void
   onLogout: () => void
   onMyListingsClick: () => void
+  onMarketClick: () => void
 }
 
-export function Header({ view, busy, onSelect, auth, onAccountClick, onLogout, onMyListingsClick }: Props) {
+export function Header({
+  view,
+  busy,
+  onSelect,
+  auth,
+  onAccountClick,
+  onLogout,
+  onMyListingsClick,
+  onMarketClick,
+}: Props) {
   const current = VIEWS.indexOf(view)
   const ref = useRef<HTMLElement>(null)
 
@@ -48,6 +58,9 @@ export function Header({ view, busy, onSelect, auth, onAccountClick, onLogout, o
         ))}
       </ol>
       <div className="account">
+        <button type="button" className="button secondary" onClick={onMarketClick}>
+          Marketplace
+        </button>
         {auth.status === 'authenticated' && auth.user ? (
           <>
             <span className="muted hint">{auth.user.displayName}</span>

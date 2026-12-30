@@ -13,6 +13,7 @@ import (
 
 	"listing-assistant/api/internal/auth"
 	"listing-assistant/api/internal/listing"
+	"listing-assistant/api/internal/market"
 	"listing-assistant/api/internal/rules"
 	"listing-assistant/api/migrations"
 )
@@ -373,27 +374,28 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
-// GetListingPhoto returns the stored photo for id, if any. It returns ErrNotFound both when the
-// listing doesn't exist and when it has no stored photo (an anonymous draft never gets one).
-func (s *Store) GetListingPhoto(ctx context.Context, id string) (data []byte, contentType string, ownerID *string, err error) {
+// GetListingPhoto returns the stored photo for id, if any, plus enough to decide access
+// (ownerID, marketStatus). It returns ErrNotFound both when the listing doesn't exist and when
+// it has no stored photo (an anonymous draft never gets one).
+func (s *Store) GetListingPhoto(ctx context.Context, id string) (data []byte, contentType string, ownerID *string, marketStatus string, err error) {
 	var ct *string
 	err = s.Pool.QueryRow(ctx,
-		`SELECT photo_data, photo_content_type, owner_id FROM listings WHERE id = $1`,
+		`SELECT photo_data, photo_content_type, owner_id, market_status FROM listings WHERE id = $1`,
 		id,
-	).Scan(&data, &ct, &ownerID)
+	).Scan(&data, &ct, &ownerID, &marketStatus)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, "", nil, ErrNotFound
+			return nil, "", nil, "", ErrNotFound
 		}
-		return nil, "", nil, fmt.Errorf("store: get listing photo: %w", err)
+		return nil, "", nil, "", fmt.Errorf("store: get listing photo: %w", err)
 	}
 	if data == nil {
-		return nil, "", nil, ErrNotFound
+		return nil, "", nil, "", ErrNotFound
 	}
 	if ct != nil {
 		contentType = *ct
 	}
-	return data, contentType, ownerID, nil
+	return data, contentType, ownerID, marketStatus, nil
 }
 
 // PublishListing sets a listing's price and marks it published. The listing must be confirmed
@@ -500,4 +502,66 @@ func (s *Store) ListOwnerListings(ctx context.Context, ownerID string) ([]listin
 		return nil, fmt.Errorf("store: read owner listings: %w", err)
 	}
 	return out, nil
+}
+
+// ListMarketListings searches published, not-hidden listings for the public marketplace.
+// keyword and category are always sent as query parameters (never concatenated into SQL),
+// matched with "" treated as "no filter". sortOrder picks between two hardcoded ORDER BY
+// clauses in Go -- a placeholder can't parameterize a column/direction, so this two-way
+// switch (never the raw, attacker-influenced query string) is what keeps it injection-safe.
+func (s *Store) ListMarketListings(ctx context.Context, keyword, category string, sortOrder market.Sort, page int) (results []listing.Listing, total int, err error) {
+	var likePattern *string
+	if keyword != "" {
+		p := market.LikePattern(keyword)
+		likePattern = &p
+	}
+	var categoryFilter *string
+	if category != "" {
+		categoryFilter = &category
+	}
+
+	const where = `status = $1 AND market_status = $2
+		AND ($3::text IS NULL OR final_title ILIKE $3 ESCAPE '\' OR final_description ILIKE $3 ESCAPE '\')
+		AND ($4::text IS NULL OR ai_category = $4)`
+
+	err = s.Pool.QueryRow(ctx, `SELECT count(*) FROM listings WHERE `+where,
+		listing.StatusConfirmed, listing.MarketPublished, likePattern, categoryFilter,
+	).Scan(&total)
+	if err != nil {
+		return nil, 0, fmt.Errorf("store: count market listings: %w", err)
+	}
+
+	orderBy := "confirmed_at DESC"
+	if sortOrder == market.SortPrice {
+		orderBy = "price_baht ASC NULLS LAST"
+	}
+
+	rows, err := s.Pool.Query(ctx,
+		`SELECT id, final_title, final_description, ai_category, price_baht, photo_data IS NOT NULL
+		 FROM listings WHERE `+where+`
+		 ORDER BY `+orderBy+`
+		 LIMIT $5 OFFSET $6`,
+		listing.StatusConfirmed, listing.MarketPublished, likePattern, categoryFilter,
+		market.PageSize, (page-1)*market.PageSize,
+	)
+	if err != nil {
+		return nil, 0, fmt.Errorf("store: list market listings: %w", err)
+	}
+	defer rows.Close()
+
+	results = make([]listing.Listing, 0)
+	for rows.Next() {
+		var l listing.Listing
+		if err := rows.Scan(&l.ID, &l.Title, &l.Description, &l.Category, &l.PriceBaht, &l.HasPhoto); err != nil {
+			return nil, 0, fmt.Errorf("store: scan market listing: %w", err)
+		}
+		l.Status = listing.StatusConfirmed
+		l.MarketStatus = listing.MarketPublished
+		l.Claims = make([]listing.Claim, 0)
+		results = append(results, l)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("store: read market listings: %w", err)
+	}
+	return results, total, nil
 }

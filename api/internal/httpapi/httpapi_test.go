@@ -16,6 +16,7 @@ import (
 	"listing-assistant/api/internal/ai"
 	"listing-assistant/api/internal/auth"
 	"listing-assistant/api/internal/listing"
+	"listing-assistant/api/internal/market"
 	"listing-assistant/api/internal/rules"
 	"listing-assistant/api/internal/store"
 )
@@ -29,11 +30,12 @@ type fakeStore struct {
 	getFn     func(ctx context.Context, id string) (*listing.Listing, error)
 	confirmFn func(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction, requesterID *string) (string, string, error)
 
-	getListingPhotoFn        func(ctx context.Context, id string) ([]byte, string, *string, error)
+	getListingPhotoFn        func(ctx context.Context, id string) ([]byte, string, *string, string, error)
 	publishListingFn         func(ctx context.Context, id, requesterID string, priceBaht int) (*listing.Listing, error)
 	setListingPriceFn        func(ctx context.Context, id, requesterID string, priceBaht int) (*listing.Listing, error)
 	setListingMarketStatusFn func(ctx context.Context, id, requesterID, newStatus string) (*listing.Listing, error)
 	listOwnerListingsFn      func(ctx context.Context, ownerID string) ([]listing.Listing, error)
+	listMarketListingsFn     func(ctx context.Context, keyword, category string, sortOrder market.Sort, page int) ([]listing.Listing, int, error)
 
 	createUserFn    func(ctx context.Context, email, passwordHash, displayName, role string) (*auth.User, error)
 	verifyLoginFn   func(ctx context.Context, email, password string) (*auth.User, error)
@@ -56,7 +58,7 @@ func (f *fakeStore) ConfirmListing(ctx context.Context, id string, secondsSpent 
 	return f.confirmFn(ctx, id, secondsSpent, actions, requesterID)
 }
 
-func (f *fakeStore) GetListingPhoto(ctx context.Context, id string) ([]byte, string, *string, error) {
+func (f *fakeStore) GetListingPhoto(ctx context.Context, id string) ([]byte, string, *string, string, error) {
 	return f.getListingPhotoFn(ctx, id)
 }
 
@@ -74,6 +76,10 @@ func (f *fakeStore) SetListingMarketStatus(ctx context.Context, id, requesterID,
 
 func (f *fakeStore) ListOwnerListings(ctx context.Context, ownerID string) ([]listing.Listing, error) {
 	return f.listOwnerListingsFn(ctx, ownerID)
+}
+
+func (f *fakeStore) ListMarketListings(ctx context.Context, keyword, category string, sortOrder market.Sort, page int) ([]listing.Listing, int, error) {
+	return f.listMarketListingsFn(ctx, keyword, category, sortOrder, page)
 }
 
 func (f *fakeStore) CreateUser(ctx context.Context, email, passwordHash, displayName, role string) (*auth.User, error) {

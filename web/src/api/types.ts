@@ -77,6 +77,22 @@ export interface MyListingsResponse {
   listings: Listing[]
 }
 
+export type MarketSort = 'newest' | 'price'
+
+export interface MarketQuery {
+  q?: string
+  category?: Category
+  sort?: MarketSort
+  page?: number
+}
+
+export interface MarketListResponse {
+  listings: Listing[]
+  page: number
+  pageSize: number
+  totalCount: number
+}
+
 export type ConfirmAction = 'accept' | 'edit' | 'reject' | 'skip' | 'provide'
 
 export interface ConfirmRequest {
