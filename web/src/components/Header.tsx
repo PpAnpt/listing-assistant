@@ -11,9 +11,10 @@ interface Props {
   auth: AuthState
   onAccountClick: () => void
   onLogout: () => void
+  onMyListingsClick: () => void
 }
 
-export function Header({ view, busy, onSelect, auth, onAccountClick, onLogout }: Props) {
+export function Header({ view, busy, onSelect, auth, onAccountClick, onLogout, onMyListingsClick }: Props) {
   const current = VIEWS.indexOf(view)
   const ref = useRef<HTMLElement>(null)
 
@@ -50,6 +51,9 @@ export function Header({ view, busy, onSelect, auth, onAccountClick, onLogout }:
         {auth.status === 'authenticated' && auth.user ? (
           <>
             <span className="muted hint">{auth.user.displayName}</span>
+            <button type="button" className="button secondary" onClick={onMyListingsClick}>
+              My listings
+            </button>
             <button type="button" className="button secondary" onClick={onLogout}>
               Log out
             </button>

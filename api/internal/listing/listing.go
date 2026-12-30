@@ -33,6 +33,25 @@ const (
 	ActionProvide = "provide"
 )
 
+// Market statuses for an owned, confirmed listing. An anonymous (ownerless) listing stays
+// MarketUnpublished forever; it is never eligible to be sold through the marketplace.
+const (
+	MarketUnpublished = "unpublished"
+	MarketPublished   = "published"
+	MarketHidden      = "hidden"
+)
+
+// Price bounds, in Thai baht
+const (
+	MinPriceBaht = 1
+	MaxPriceBaht = 10_000_000
+)
+
+// ValidatePriceBaht reports whether price is within the allowed range
+func ValidatePriceBaht(price int) bool {
+	return price >= MinPriceBaht && price <= MaxPriceBaht
+}
+
 // Listing matches the "Data" section of docs/api.md
 type Listing struct {
 	ID          string  `json:"id"`
@@ -42,6 +61,15 @@ type Listing struct {
 	Title       string  `json:"title"`
 	Description string  `json:"description"`
 	Claims      []Claim `json:"claims"`
+
+	// OwnerID is never sent to clients; IsOwner (computed per-request, against the caller) is
+	// how a client learns whether it may manage this listing.
+	OwnerID *string `json:"-"`
+
+	IsOwner      bool   `json:"isOwner"`
+	HasPhoto     bool   `json:"hasPhoto"`
+	PriceBaht    *int   `json:"priceBaht"`
+	MarketStatus string `json:"marketStatus"`
 }
 
 // Claim matches the "Data" section of docs/api.md

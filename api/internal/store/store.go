@@ -20,6 +20,8 @@ import (
 var (
 	ErrNotFound         = errors.New("store: listing not found")
 	ErrAlreadyConfirmed = errors.New("store: listing already confirmed")
+	ErrForbidden        = errors.New("store: not the owner of this listing")
+	ErrNotConfirmed     = errors.New("store: listing is not confirmed yet")
 
 	ErrEmailTaken         = errors.New("store: email already registered")
 	ErrInvalidCredentials = errors.New("store: invalid email or password")
@@ -42,7 +44,7 @@ func New(ctx context.Context, databaseURL string) (*Store, error) {
 }
 
 func (s *Store) Migrate(ctx context.Context) error {
-	for _, sql := range []string{migrations.Init, migrations.Users} {
+	for _, sql := range []string{migrations.Init, migrations.Users, migrations.SellListing} {
 		if _, err := s.Pool.Exec(ctx, sql); err != nil {
 			return fmt.Errorf("store: migrate: %w", err)
 		}
@@ -59,36 +61,59 @@ func (s *Store) Close() {
 	s.Pool.Close()
 }
 
-// CreateListing saves a new draft listing and all of its claims in a single transaction. No image is ever persisted.
-func (s *Store) CreateListing(ctx context.Context, category, aiMode string, modelName *string, latencyMs *int, claims []rules.Claim) (*listing.Listing, error) {
+// NewListing is the input to CreateListing. OwnerID and PhotoData are nil for an anonymous
+// (logged-out) draft, which is never persisted with a photo, matching v1's behavior.
+type NewListing struct {
+	Category  string
+	AIMode    string
+	ModelName *string
+	LatencyMs *int
+	Claims    []rules.Claim
+
+	OwnerID          *string
+	PhotoData        []byte
+	PhotoContentType string
+}
+
+// CreateListing saves a new draft listing and all of its claims in a single transaction.
+func (s *Store) CreateListing(ctx context.Context, in NewListing) (*listing.Listing, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("store: begin tx: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
+	var photoContentType *string
+	if in.PhotoData != nil {
+		photoContentType = &in.PhotoContentType
+	}
+
 	var id string
 	err = tx.QueryRow(ctx,
-		`INSERT INTO listings (status, ai_category, ai_mode, model_name, latency_ms)
-		 VALUES ($1, $2, $3, $4, $5)
+		`INSERT INTO listings (status, ai_category, ai_mode, model_name, latency_ms, owner_id, photo_data, photo_content_type)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		 RETURNING id`,
-		listing.StatusReviewing, category, aiMode, modelName, latencyMs,
+		listing.StatusReviewing, in.Category, in.AIMode, in.ModelName, in.LatencyMs, in.OwnerID, in.PhotoData, photoContentType,
 	).Scan(&id)
 	if err != nil {
 		return nil, fmt.Errorf("store: insert listing: %w", err)
 	}
 
 	result := &listing.Listing{
-		ID:          id,
-		Status:      listing.StatusReviewing,
-		Category:    category,
-		AIMode:      aiMode,
-		Title:       "",
-		Description: "",
-		Claims:      make([]listing.Claim, 0, len(claims)),
+		ID:           id,
+		Status:       listing.StatusReviewing,
+		Category:     in.Category,
+		AIMode:       in.AIMode,
+		Title:        "",
+		Description:  "",
+		Claims:       make([]listing.Claim, 0, len(in.Claims)),
+		OwnerID:      in.OwnerID,
+		IsOwner:      in.OwnerID != nil,
+		HasPhoto:     in.PhotoData != nil,
+		MarketStatus: listing.MarketUnpublished,
 	}
 
-	for position, c := range claims {
+	for position, c := range in.Claims {
 		var claimID string
 		err = tx.QueryRow(ctx,
 			`INSERT INTO claims (listing_id, position, field, value, source, evidence, review_status)
@@ -117,21 +142,27 @@ func (s *Store) CreateListing(ctx context.Context, category, aiMode string, mode
 	return result, nil
 }
 
-// GetListing reads a listing and its claims by id (claims ordered by position)
+// GetListing reads a listing and its claims by id (claims ordered by position). IsOwner is not
+// set here: the caller compares OwnerID against the current requester, since that's a per-request
+// concern the store layer doesn't know about.
 func (s *Store) GetListing(ctx context.Context, id string) (*listing.Listing, error) {
 	var l listing.Listing
 	var finalTitle, finalDescription string
+	var hasPhoto bool
 	err := s.Pool.QueryRow(ctx,
-		`SELECT id, status, ai_category, ai_mode, final_title, final_description
+		`SELECT id, status, ai_category, ai_mode, final_title, final_description,
+		        owner_id, price_baht, market_status, photo_data IS NOT NULL
 		 FROM listings WHERE id = $1`,
 		id,
-	).Scan(&l.ID, &l.Status, &l.Category, &l.AIMode, &finalTitle, &finalDescription)
+	).Scan(&l.ID, &l.Status, &l.Category, &l.AIMode, &finalTitle, &finalDescription,
+		&l.OwnerID, &l.PriceBaht, &l.MarketStatus, &hasPhoto)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("store: get listing: %w", err)
 	}
+	l.HasPhoto = hasPhoto
 
 	if l.Status == listing.StatusConfirmed {
 		l.Title = finalTitle
@@ -164,8 +195,10 @@ func (s *Store) GetListing(ctx context.Context, id string) (*listing.Listing, er
 }
 
 // ConfirmListing locks the listing row with SELECT ... FOR UPDATE to prevent two concurrent confirm requests,
-// then validates and applies every claim's action (internal/listing.ResolveConfirm) before persisting the result
-func (s *Store) ConfirmListing(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction) (title, description string, err error) {
+// then validates and applies every claim's action (internal/listing.ResolveConfirm) before persisting the result.
+// requesterID is nil for an anonymous caller; an owned listing (ownerID set) can only be confirmed by its
+// owner, while an anonymous (ownerless) listing can be confirmed by anyone, matching v1's behavior.
+func (s *Store) ConfirmListing(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction, requesterID *string) (title, description string, err error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return "", "", fmt.Errorf("store: begin tx: %w", err)
@@ -173,12 +206,16 @@ func (s *Store) ConfirmListing(ctx context.Context, id string, secondsSpent int,
 	defer tx.Rollback(ctx)
 
 	var status string
-	err = tx.QueryRow(ctx, `SELECT status FROM listings WHERE id = $1 FOR UPDATE`, id).Scan(&status)
+	var ownerID *string
+	err = tx.QueryRow(ctx, `SELECT status, owner_id FROM listings WHERE id = $1 FOR UPDATE`, id).Scan(&status, &ownerID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", "", ErrNotFound
 		}
 		return "", "", fmt.Errorf("store: lock listing: %w", err)
+	}
+	if ownerID != nil && (requesterID == nil || *requesterID != *ownerID) {
+		return "", "", ErrForbidden
 	}
 	if status == listing.StatusConfirmed {
 		return "", "", ErrAlreadyConfirmed
@@ -334,4 +371,133 @@ func (s *Store) DeleteSession(ctx context.Context, token string) error {
 func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+// GetListingPhoto returns the stored photo for id, if any. It returns ErrNotFound both when the
+// listing doesn't exist and when it has no stored photo (an anonymous draft never gets one).
+func (s *Store) GetListingPhoto(ctx context.Context, id string) (data []byte, contentType string, ownerID *string, err error) {
+	var ct *string
+	err = s.Pool.QueryRow(ctx,
+		`SELECT photo_data, photo_content_type, owner_id FROM listings WHERE id = $1`,
+		id,
+	).Scan(&data, &ct, &ownerID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, "", nil, ErrNotFound
+		}
+		return nil, "", nil, fmt.Errorf("store: get listing photo: %w", err)
+	}
+	if data == nil {
+		return nil, "", nil, ErrNotFound
+	}
+	if ct != nil {
+		contentType = *ct
+	}
+	return data, contentType, ownerID, nil
+}
+
+// PublishListing sets a listing's price and marks it published. The listing must be confirmed
+// and owned by requesterID.
+func (s *Store) PublishListing(ctx context.Context, id, requesterID string, priceBaht int) (*listing.Listing, error) {
+	if err := s.requireOwnedAndConfirmed(ctx, id, requesterID); err != nil {
+		return nil, err
+	}
+	_, err := s.Pool.Exec(ctx,
+		`UPDATE listings SET price_baht = $1, market_status = $2, published_at = now() WHERE id = $3`,
+		priceBaht, listing.MarketPublished, id,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("store: publish listing: %w", err)
+	}
+	return s.getOwnedListing(ctx, id, requesterID)
+}
+
+// SetListingPrice changes the price of a listing the caller owns, without touching its market status.
+func (s *Store) SetListingPrice(ctx context.Context, id, requesterID string, priceBaht int) (*listing.Listing, error) {
+	if err := s.requireOwnedAndConfirmed(ctx, id, requesterID); err != nil {
+		return nil, err
+	}
+	_, err := s.Pool.Exec(ctx, `UPDATE listings SET price_baht = $1 WHERE id = $2`, priceBaht, id)
+	if err != nil {
+		return nil, fmt.Errorf("store: set listing price: %w", err)
+	}
+	return s.getOwnedListing(ctx, id, requesterID)
+}
+
+// SetListingMarketStatus moves a listing between "published" and "hidden". It is a no-op
+// (but not an error) if the listing is already in the requested status.
+func (s *Store) SetListingMarketStatus(ctx context.Context, id, requesterID, newStatus string) (*listing.Listing, error) {
+	if err := s.requireOwnedAndConfirmed(ctx, id, requesterID); err != nil {
+		return nil, err
+	}
+	_, err := s.Pool.Exec(ctx, `UPDATE listings SET market_status = $1 WHERE id = $2`, newStatus, id)
+	if err != nil {
+		return nil, fmt.Errorf("store: set listing market status: %w", err)
+	}
+	return s.getOwnedListing(ctx, id, requesterID)
+}
+
+// requireOwnedAndConfirmed returns ErrNotFound/ErrForbidden/ErrNotConfirmed as appropriate before
+// any of the owner-only mutations above touch the row.
+func (s *Store) requireOwnedAndConfirmed(ctx context.Context, id, requesterID string) error {
+	var status string
+	var ownerID *string
+	err := s.Pool.QueryRow(ctx, `SELECT status, owner_id FROM listings WHERE id = $1`, id).Scan(&status, &ownerID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		return fmt.Errorf("store: load listing: %w", err)
+	}
+	if ownerID == nil || *ownerID != requesterID {
+		return ErrNotFound
+	}
+	if status != listing.StatusConfirmed {
+		return ErrNotConfirmed
+	}
+	return nil
+}
+
+// getOwnedListing re-reads a listing already known to belong to requesterID, for returning the
+// fresh state after a mutation.
+func (s *Store) getOwnedListing(ctx context.Context, id, requesterID string) (*listing.Listing, error) {
+	l, err := s.GetListing(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	l.IsOwner = l.OwnerID != nil && *l.OwnerID == requesterID
+	return l, nil
+}
+
+// ListOwnerListings returns confirmed listings owned by ownerID (newest first), for the
+// "My listings" page. Claims are never loaded for this summary view.
+func (s *Store) ListOwnerListings(ctx context.Context, ownerID string) ([]listing.Listing, error) {
+	rows, err := s.Pool.Query(ctx,
+		`SELECT id, status, ai_category, ai_mode, final_title, final_description,
+		        price_baht, market_status, photo_data IS NOT NULL
+		 FROM listings
+		 WHERE owner_id = $1 AND status = $2
+		 ORDER BY confirmed_at DESC`,
+		ownerID, listing.StatusConfirmed,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("store: list owner listings: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]listing.Listing, 0)
+	for rows.Next() {
+		var l listing.Listing
+		if err := rows.Scan(&l.ID, &l.Status, &l.Category, &l.AIMode, &l.Title, &l.Description,
+			&l.PriceBaht, &l.MarketStatus, &l.HasPhoto); err != nil {
+			return nil, fmt.Errorf("store: scan owner listing: %w", err)
+		}
+		l.IsOwner = true
+		l.Claims = make([]listing.Claim, 0)
+		out = append(out, l)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: read owner listings: %w", err)
+	}
+	return out, nil
 }

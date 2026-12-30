@@ -66,6 +66,34 @@ html {
   font-weight: 700;
 }
 
+.sell-panel {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  text-align: left;
+}
+
+.sell-photo {
+  max-width: 100%;
+  max-height: 16rem;
+  border-radius: 12px;
+}
+
+.my-listings {
+  display: grid;
+  gap: 1rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.my-listings > li {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  text-align: left;
+}
+
 .account {
   display: flex;
   align-items: center;

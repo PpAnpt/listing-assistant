@@ -57,6 +57,8 @@ export interface Claim {
   reviewStatus: ReviewStatus
 }
 
+export type MarketStatus = 'unpublished' | 'published' | 'hidden'
+
 export interface Listing {
   id: string
   status: ListingStatus
@@ -65,6 +67,14 @@ export interface Listing {
   title: string
   description: string
   claims: Claim[]
+  isOwner: boolean
+  hasPhoto: boolean
+  priceBaht: number | null
+  marketStatus: MarketStatus
+}
+
+export interface MyListingsResponse {
+  listings: Listing[]
 }
 
 export type ConfirmAction = 'accept' | 'edit' | 'reject' | 'skip' | 'provide'
@@ -102,6 +112,8 @@ export type ErrorCode =
   | 'email_taken'
   | 'invalid_credentials'
   | 'unauthorized'
+  | 'invalid_price'
+  | 'not_confirmed'
   | 'internal'
   | 'ai_bad_output'
   | 'ai_unavailable'
