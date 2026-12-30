@@ -1,5 +1,5 @@
 // The only module that calls fetch.
-import type { ErrorCode, ErrorResponse, Listing } from './types'
+import type { ConfirmRequest, ConfirmResponse, ErrorCode, ErrorResponse, Listing } from './types'
 
 // The backend may try the AI twice at 30 s each, so wait a bit longer than that.
 const TIMEOUT_MS = 70_000
@@ -21,13 +21,38 @@ const ERROR_MESSAGES: Record<ErrorCode, string> = {
 }
 
 /** An error whose message is safe to show to the user. */
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  code: ErrorCode | undefined
+
+  constructor(message: string, code?: ErrorCode) {
+    super(message)
+    this.code = code
+  }
+}
 
 export async function createDraft(image: File): Promise<Listing> {
   const form = new FormData()
   form.append('image', image)
   // No Content-Type header: the browser adds it with the multipart boundary.
   return request<Listing>('/api/drafts', { method: 'POST', body: form })
+}
+
+export async function confirmListing(id: string, body: ConfirmRequest): Promise<ConfirmResponse> {
+  try {
+    return await request<ConfirmResponse>(`/api/listings/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  } catch (error) {
+    // The confirm may have already gone through on a previous attempt whose response was lost.
+    // Fetch the stored listing instead of leaving the seller with nothing to copy.
+    if (error instanceof ApiError && error.code === 'already_confirmed') {
+      const listing = await request<Listing>(`/api/listings/${encodeURIComponent(id)}`, { method: 'GET' })
+      return { id: listing.id, status: listing.status, title: listing.title, description: listing.description }
+    }
+    throw error
+  }
 }
 
 async function request<T>(path: string, init: RequestInit): Promise<T> {
@@ -47,7 +72,7 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
     return body as T
   }
   if (isErrorResponse(body)) {
-    throw new ApiError(ERROR_MESSAGES[body.error.code] ?? body.error.message)
+    throw new ApiError(ERROR_MESSAGES[body.error.code] ?? body.error.message, body.error.code)
   }
   // Not our JSON: typically the dev proxy or a gateway answering because the backend is down.
   throw new ApiError(

@@ -256,3 +256,26 @@ func assertAIError(t *testing.T, err error, wantCode string) {
 		t.Errorf("code = %q, want %q", aiErr.Code, wantCode)
 	}
 }
+
+// Gemini reports its own deadline as an API error, not as context.DeadlineExceeded.
+func TestGeminiAnalyzer_APIDeadlineExceededIsAITimeout(t *testing.T) {
+	cases := map[string]genai.APIError{
+		"code and status": {Code: 504, Status: "DEADLINE_EXCEEDED"},
+		"code only":       {Code: 504},
+		"status only":     {Status: "DEADLINE_EXCEEDED"},
+	}
+	for name, apiErr := range cases {
+		t.Run(name, func(t *testing.T) {
+			fake := &fakeGenerate{
+				responses: []*genai.GenerateContentResponse{nil, nil},
+				errs:      []error{apiErr, apiErr},
+			}
+
+			_, err := newTestAnalyzer(fake).Analyze(context.Background(), []byte("fake"), "image/jpeg")
+			assertAIError(t, err, CodeTimeout)
+			if fake.calls != 2 {
+				t.Errorf("calls = %d, want 2 (still retried)", fake.calls)
+			}
+		})
+	}
+}

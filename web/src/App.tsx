@@ -1,32 +1,40 @@
-import { useState } from 'react'
-import type { Listing } from './api/types'
+import { useEffect, useReducer } from 'react'
+import { Header } from './components/Header'
+import { ResultPage } from './components/ResultPage'
+import { ReviewPage } from './components/ReviewPage'
 import { UploadForm } from './components/UploadForm'
+import { hasDraftForPhoto, initialSession, sessionReducer } from './lib/session'
 
 export default function App() {
-  // Kept here so the review page (next task) can use it.
-  const [listing, setListing] = useState<Listing | null>(null)
+  const [session, dispatch] = useReducer(sessionReducer, initialSession)
+  const { view, file, draft, result, busy } = session
+
+  // Each page starts at the top, even after scrolling down a long review.
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [view])
 
   return (
-    <main>
-      <h1>Listing Assistant</h1>
-      {listing ? (
-        <section>
-          <h2>Draft created</h2>
-          {listing.aiMode === 'mock' && <p>Mock mode: these are sample results, not from your photo.</p>}
-          <ul>
-            {listing.claims.map((claim) => (
-              <li key={claim.id}>
-                <strong>{claim.field.replaceAll('_', ' ')}</strong>: {claim.value ?? 'unknown'}
-              </li>
-            ))}
-          </ul>
-          <button type="button" onClick={() => setListing(null)}>
-            Upload another photo
-          </button>
-        </section>
-      ) : (
-        <UploadForm onUploaded={setListing} />
-      )}
-    </main>
+    <>
+      <Header view={view} busy={busy} onSelect={(target) => dispatch({ type: 'goTo', view: target })} />
+      <main>
+        {view === 'copy' && result ? (
+          <ResultPage
+            result={result}
+            onBack={() => dispatch({ type: 'goTo', view: 'review' })}
+            onRestart={() => dispatch({ type: 'restart' })}
+          />
+        ) : view === 'review' && draft ? (
+          <ReviewPage session={session} draft={draft} dispatch={dispatch} />
+        ) : (
+          <UploadForm
+            file={file}
+            analyzed={hasDraftForPhoto(session)}
+            busy={busy}
+            dispatch={dispatch}
+          />
+        )}
+      </main>
+    </>
   )
 }
