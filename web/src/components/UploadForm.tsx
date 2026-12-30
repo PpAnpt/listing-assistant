@@ -1,38 +1,56 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useRef, useState, type ChangeEvent, type Dispatch, type FormEvent } from 'react'
 import { ApiError, createDraft } from '../api/client'
-import type { Listing } from '../api/types'
+import type { SessionAction } from '../lib/session'
 import { ALLOWED_TYPES, validateImage } from '../lib/validateImage'
 import { PhotoPreview } from './PhotoPreview'
 
-export function UploadForm({ onUploaded }: { onUploaded: (listing: Listing, file: File) => void }) {
-  const [file, setFile] = useState<File | null>(null)
+interface Props {
+  file: File | null
+  /** The chosen photo already has a draft. */
+  analyzed: boolean
+  busy: boolean
+  dispatch: Dispatch<SessionAction>
+}
+
+export function UploadForm({ file, analyzed, busy, dispatch }: Props) {
   const [error, setError] = useState<string | null>(null)
-  const [uploading, setUploading] = useState(false)
   // State updates too late to stop a second submit in the same tick; a ref does not.
   const inFlight = useRef(false)
 
   function handleChange(event: ChangeEvent<HTMLInputElement>) {
-    const selected = event.target.files?.[0] ?? null
-    const problem = selected && validateImage(selected)
+    const selected = event.target.files?.[0]
+    // Closing the file dialog without picking keeps the current photo.
+    if (!selected) return
+    const problem = validateImage(selected)
     setError(problem)
-    setFile(problem ? null : selected)
-    // Clear a rejected file so that picking it again shows the message again.
-    if (problem) event.target.value = ''
+    if (!problem) {
+      dispatch({ type: 'photoChosen', file: selected })
+      return
+    }
+    // A rejected file does not throw away a photo that is already analyzed.
+    if (!analyzed) dispatch({ type: 'photoChosen', file: null })
+    // Clear it so that picking it again shows the message again.
+    event.target.value = ''
   }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     if (!file || inFlight.current) return
+    if (analyzed) {
+      dispatch({ type: 'goTo', view: 'review' })
+      return
+    }
     inFlight.current = true
-    setUploading(true)
+    dispatch({ type: 'busy', busy: true })
     setError(null)
     try {
-      onUploaded(await createDraft(file), file)
+      const listing = await createDraft(file)
+      dispatch({ type: 'drafted', listing, file, now: Date.now() })
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Something went wrong. Please try again.')
     } finally {
       inFlight.current = false
-      setUploading(false)
+      dispatch({ type: 'busy', busy: false })
     }
   }
 
@@ -53,17 +71,17 @@ export function UploadForm({ onUploaded }: { onUploaded: (listing: Listing, file
           type="file"
           accept={ALLOWED_TYPES.join(',')}
           onChange={handleChange}
-          disabled={uploading}
+          disabled={busy}
         />
         <label htmlFor="photo" className="button secondary">
           {file ? 'Change photo' : 'Choose a photo'}
         </label>
         <p className="muted hint">JPEG, PNG, or WebP, up to 5 MB</p>
         {error && <p role="alert">{error}</p>}
-        <button type="submit" className="button primary" disabled={!file || uploading}>
-          {uploading ? 'Analyzing photo…' : 'Analyze photo'}
+        <button type="submit" className="button primary" disabled={!file || busy}>
+          {busy ? 'Analyzing photo…' : analyzed ? 'Continue review' : 'Analyze photo'}
         </button>
-        {uploading && (
+        {busy && (
           <p role="status" className="muted hint">
             This can take up to a minute.
           </p>

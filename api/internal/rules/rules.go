@@ -4,6 +4,8 @@ package rules
 
 import (
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"listing-assistant/api/internal/ai"
 )
@@ -99,6 +101,8 @@ func Apply(category string, aiClaims []ai.Claim) (string, []Claim) {
 			source = SourceInferred
 		}
 
+		value = capitalizeLowercase(value)
+
 		kept = append(kept, Claim{Field: c.Field, Value: &value, Source: source, Evidence: evidence})
 	}
 
@@ -115,6 +119,16 @@ func Apply(category string, aiClaims []ai.Claim) (string, []Claim) {
 	}
 
 	return category, result
+}
+
+// capitalizeLowercase upper-cases the first letter of an all-lowercase value. A value that already
+// has a capital, such as "iPhone", is returned unchanged.
+func capitalizeLowercase(value string) string {
+	if value != strings.ToLower(value) {
+		return value
+	}
+	first, size := utf8.DecodeRuneInString(value)
+	return string(unicode.ToUpper(first)) + value[size:]
 }
 
 // normalizeEvidence returns nil if evidence is empty or whitespace-only, otherwise returns it unchanged (not trimmed)

@@ -1,20 +1,20 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type Dispatch, type FormEvent } from 'react'
 import { ApiError, confirmListing } from '../api/client'
-import type { ConfirmResponse, Listing } from '../api/types'
-import { buildConfirmRequest, confirmBlocker, countChecked, type Decisions } from '../lib/review'
+import { buildConfirmRequest, confirmBlocker, countChecked } from '../lib/review'
+import type { Draft, Session, SessionAction } from '../lib/session'
 import { ClaimCard } from './ClaimCard'
 import { PhotoPreview } from './PhotoPreview'
 
 interface Props {
-  listing: Listing
-  file: File
-  onConfirmed: (result: ConfirmResponse) => void
+  session: Session
+  draft: Draft
+  dispatch: Dispatch<SessionAction>
 }
 
-export function ReviewPage({ listing, file, onConfirmed }: Props) {
-  const [decisions, setDecisions] = useState<Decisions>({})
-  const [startedAt] = useState(() => Date.now())
-  const [sending, setSending] = useState(false)
+export function ReviewPage({ session, draft, dispatch }: Props) {
+  const { listing, file, startedAt } = draft
+  const { decisions, texts, busy } = session
+  const confirmed = session.result !== null
   // State updates too late to stop a second submit in the same tick; a ref does not.
   const inFlight = useRef(false)
   const [error, setError] = useState<string | null>(null)
@@ -24,20 +24,20 @@ export function ReviewPage({ listing, file, onConfirmed }: Props) {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    if (blocker || inFlight.current) return
+    if (confirmed || blocker || inFlight.current) return
     inFlight.current = true
-    setSending(true)
+    dispatch({ type: 'busy', busy: true })
     setError(null)
     try {
       const secondsSpent = Math.round((Date.now() - startedAt) / 1000)
       const body = buildConfirmRequest(listing.claims, decisions, secondsSpent)
-      onConfirmed(await confirmListing(listing.id, body))
+      dispatch({ type: 'confirmed', result: await confirmListing(listing.id, body) })
     } catch (caught) {
       // The choices stay as they are so the user can try again.
       setError(caught instanceof ApiError ? caught.message : 'Something went wrong. Please try again.')
     } finally {
       inFlight.current = false
-      setSending(false)
+      dispatch({ type: 'busy', busy: false })
     }
   }
 
@@ -51,31 +51,56 @@ export function ReviewPage({ listing, file, onConfirmed }: Props) {
           if (event.key === 'Enter' && event.target instanceof HTMLInputElement) event.preventDefault()
         }}
       >
+        {!confirmed && (
+          <button
+            type="button"
+            className="button secondary back"
+            disabled={busy}
+            onClick={() => dispatch({ type: 'goTo', view: 'upload' })}
+          >
+            Back
+          </button>
+        )}
         <h1>Review the details</h1>
+        {confirmed && <p className="notice">This listing is already confirmed.</p>}
         {listing.aiMode === 'mock' && (
           <p className="muted">Mock mode: these are sample results, not from your photo.</p>
         )}
         <p role="status" className="progress">
           {checked} of {listing.claims.length} checked
         </p>
-        <fieldset disabled={sending}>
+        <fieldset disabled={busy || confirmed} className={confirmed ? 'readonly' : undefined}>
           <ul className="claims">
             {listing.claims.map((claim) => (
               <ClaimCard
                 key={claim.id}
                 claim={claim}
                 decision={decisions[claim.id]}
-                onDecide={(decision) => setDecisions((current) => ({ ...current, [claim.id]: decision }))}
+                text={texts[claim.id] ?? claim.value ?? ''}
+                onDecide={(decision) => dispatch({ type: 'decided', id: claim.id, decision })}
+                onType={(text) => dispatch({ type: 'typed', id: claim.id, text })}
               />
             ))}
           </ul>
         </fieldset>
         <div className="confirm">
-          {error && <p role="alert">{error}</p>}
-          {blocker && <p className="muted hint">{blocker}</p>}
-          <button type="submit" className="button primary" disabled={blocker !== null || sending}>
-            {sending ? 'Confirming…' : 'Confirm'}
-          </button>
+          {confirmed ? (
+            <button
+              type="button"
+              className="button primary"
+              onClick={() => dispatch({ type: 'goTo', view: 'copy' })}
+            >
+              Back to copy
+            </button>
+          ) : (
+            <>
+              {error && <p role="alert">{error}</p>}
+              {blocker && <p className="muted hint">{blocker}</p>}
+              <button type="submit" className="button primary" disabled={blocker !== null || busy}>
+                {busy ? 'Confirming…' : 'Confirm'}
+              </button>
+            </>
+          )}
         </div>
       </form>
     </div>

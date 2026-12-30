@@ -1,29 +1,38 @@
-import { useState } from 'react'
-import type { ConfirmResponse, Listing } from './api/types'
+import { useEffect, useReducer } from 'react'
 import { Header } from './components/Header'
+import { ResultPage } from './components/ResultPage'
 import { ReviewPage } from './components/ReviewPage'
 import { UploadForm } from './components/UploadForm'
+import { hasDraftForPhoto, initialSession, sessionReducer } from './lib/session'
 
 export default function App() {
-  const [draft, setDraft] = useState<{ listing: Listing; file: File } | null>(null)
-  const [result, setResult] = useState<ConfirmResponse | null>(null)
+  const [session, dispatch] = useReducer(sessionReducer, initialSession)
+  const { view, file, draft, result, busy } = session
+
+  // Each page starts at the top, even after scrolling down a long review.
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [view])
 
   return (
     <>
-      <Header step={result ? 3 : draft ? 2 : 1} />
+      <Header view={view} busy={busy} onSelect={(target) => dispatch({ type: 'goTo', view: target })} />
       <main>
-        {result ? (
-          <section className="upload">
-            <h1>Your listing is ready</h1>
-            <div className="card">
-              <h2>{result.title}</h2>
-              <p className="description">{result.description}</p>
-            </div>
-          </section>
-        ) : draft ? (
-          <ReviewPage listing={draft.listing} file={draft.file} onConfirmed={setResult} />
+        {view === 'copy' && result ? (
+          <ResultPage
+            result={result}
+            onBack={() => dispatch({ type: 'goTo', view: 'review' })}
+            onRestart={() => dispatch({ type: 'restart' })}
+          />
+        ) : view === 'review' && draft ? (
+          <ReviewPage session={session} draft={draft} dispatch={dispatch} />
         ) : (
-          <UploadForm onUploaded={(listing, file) => setDraft({ listing, file })} />
+          <UploadForm
+            file={file}
+            analyzed={hasDraftForPhoto(session)}
+            busy={busy}
+            dispatch={dispatch}
+          />
         )}
       </main>
     </>

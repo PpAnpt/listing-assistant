@@ -20,17 +20,21 @@ const SOURCE_LABELS: Record<ClaimSource, string> = {
 interface Props {
   claim: Claim
   decision: Decision | undefined
+  /** The text for edit or add value. */
+  text: string
   onDecide: (decision: Decision) => void
+  onType: (text: string) => void
 }
 
-export function ClaimCard({ claim, decision, onDecide }: Props) {
-  // Kept here so typed text survives switching to another action and back.
-  const [draft, setDraft] = useState(claim.value ?? '')
-  const [touched, setTouched] = useState(false)
+export function ClaimCard({ claim, decision, text, onDecide, onType }: Props) {
+  // Focus the text box after a click, but not when coming back to this page.
+  const [justOpened, setJustOpened] = useState(false)
+  // A value chosen before leaving the page shows its error right away.
+  const [touched, setTouched] = useState(decision !== undefined && needsValue(decision.action))
 
   const label = FIELD_LABELS[claim.field]
   const editing = decision !== undefined && needsValue(decision.action)
-  const problem = editing && touched ? valueError(draft) : null
+  const problem = editing && touched ? valueError(text) : null
   const inputId = `value-${claim.id}`
 
   return (
@@ -51,7 +55,10 @@ export function ClaimCard({ claim, decision, onDecide }: Props) {
             type="button"
             className="button secondary"
             aria-pressed={decision?.action === action}
-            onClick={() => onDecide({ action, value: needsValue(action) ? draft : '' })}
+            onClick={() => {
+              setJustOpened(needsValue(action))
+              onDecide({ action, value: needsValue(action) ? text : '' })
+            }}
           >
             {ACTION_LABELS[action]}
           </button>
@@ -64,15 +71,14 @@ export function ClaimCard({ claim, decision, onDecide }: Props) {
           <input
             id={inputId}
             type="text"
-            value={draft}
-            autoFocus
+            value={text}
+            autoFocus={justOpened}
             aria-invalid={problem !== null}
             aria-describedby={problem ? `${inputId}-error` : undefined}
             onBlur={() => setTouched(true)}
             onChange={(event) => {
               setTouched(true)
-              setDraft(event.target.value)
-              onDecide({ action: decision.action, value: event.target.value })
+              onType(event.target.value)
             }}
           />
           {problem && (
