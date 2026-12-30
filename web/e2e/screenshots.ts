@@ -29,13 +29,37 @@ try {
   await review.or(failure).waitFor({ timeout: 90_000 })
   if (await failure.isVisible()) throw new Error(`Upload failed, not retrying: ${await failure.innerText()}`)
 
-  // Values typed by the seller, as written on the note in the photo.
-  const seller: Record<string, string> = { 'Storage capacity': '128 GB', 'Battery health': '89%' }
   const press = (card: Locator, name: string) => card.getByRole('button', { name, exact: true }).click()
-  for (const card of await page.locator('.claim').all()) {
+  const cards = await page.locator('.claim').all()
+  for (const card of cards) {
     const label = await card.getByRole('heading').innerText()
     const source = await card.locator('.badge').innerText()
     console.log(`${label} [${source}]: ${await card.locator('.claim-value').innerText()}`)
+  }
+
+  // Review shot: from the top, some claims accepted and others still open, down to the first unknown one.
+  for (const name of ['Brand', 'Model', 'Color']) {
+    const card = page.locator('.claim').filter({ has: page.getByRole('heading', { name, exact: true }) })
+    if (await card.getByRole('button', { name: 'Accept' }).count()) await press(card, 'Accept')
+  }
+  await page.mouse.move(2, 600)
+  await page.setViewportSize({ width: 1280, height: 2000 })
+  await page.evaluate(() => {
+    ;(document.activeElement as HTMLElement).blur()
+    window.scrollTo(0, 0)
+  })
+  const unknown = page.locator('.claim').filter({ has: page.locator('.badge.unknown') }).first()
+  const box = await unknown.boundingBox()
+  if (!box) throw new Error('No unknown claim to show')
+  // The image ends in the gap under that card, so no card is cut.
+  await page.setViewportSize({ width: 1280, height: Math.round(box.y + box.height) + 6 })
+  await page.screenshot({ path: join(out, '2-review.png') })
+  await page.setViewportSize({ width: 1280, height: 900 })
+
+  // Finish the review. The values typed here are the ones on the note in the README's photo.
+  const seller: Record<string, string> = { 'Storage capacity': '128 GB', 'Battery health': '89%' }
+  for (const card of cards) {
+    const label = await card.getByRole('heading').innerText()
     if (await card.getByRole('button', { name: 'Accept' }).count()) {
       await press(card, 'Accept')
     } else if (seller[label]) {
@@ -45,11 +69,6 @@ try {
       await press(card, 'Skip')
     }
   }
-  // Scroll so the typed values show next to the photo, which stays in view.
-  await page.evaluate(() => (document.activeElement as HTMLElement).blur())
-  const condition = page.locator('.claim').filter({ hasText: 'Working condition' })
-  await condition.evaluate((element) => element.scrollIntoView())
-  await page.screenshot({ path: join(out, '2-review.png') })
 
   await page.getByRole('button', { name: 'Confirm' }).click()
   await page.getByRole('heading', { name: 'Your listing is ready' }).waitFor()

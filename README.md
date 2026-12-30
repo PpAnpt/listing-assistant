@@ -20,7 +20,7 @@ The title and description are built only from what the seller accepted, edited o
 
 ![Upload: a photo of a phone is selected](docs/images/1-upload.png)
 
-![Review: the seller adds battery health and storage capacity, which the AI left unknown](docs/images/2-review.png)
+![Review: each claim shows its source and evidence, and the seller decides on each one](docs/images/2-review.png)
 
 ![Copy: the finished title and description](docs/images/3-copy.png)
 
