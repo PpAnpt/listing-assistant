@@ -1,6 +1,6 @@
 {
   "error": {
     "code": "unresolved_claims",
-    "message": "ยังตรวจไม่ครบทุกข้อ"
+    "message": "Not all claims have been reviewed yet"
   }
 }

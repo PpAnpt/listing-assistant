@@ -30,7 +30,7 @@
       {
         "id": "22222222-2222-4222-8222-000000000006",
         "action": "provide",
-        "value": "เปิดติด กล้องและลำโพงใช้ได้"
+        "value": "Powers on, camera and speaker work"
       },
       {
         "id": "22222222-2222-4222-8222-000000000007",
@@ -62,7 +62,7 @@
   "response": {
     "id": "11111111-1111-4111-8111-111111111111",
     "status": "confirmed",
-    "title": "โทรศัพท์มือถือ Samsung Galaxy A34 ดำ",
-    "description": "ประเภทสินค้า: โทรศัพท์มือถือ\nยี่ห้อ: Samsung\nรุ่น: Galaxy A34\nสี: ดำ\nตำหนิ: รอยขีดข่วนที่มุมล่าง\nสภาพการใช้งาน: เปิดติด กล้องและลำโพงใช้ได้\nความจุ: 128 GB"
+    "title": "Mobile phone Samsung Galaxy A34 Black",
+    "description": "Item type: Mobile phone\nBrand: Samsung\nModel: Galaxy A34\nColor: Black\nDefect: Scratch on the bottom corner\nWorking condition: Powers on, camera and speaker work\nStorage capacity: 128 GB"
   }
 }
