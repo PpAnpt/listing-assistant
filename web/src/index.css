@@ -82,6 +82,37 @@ p {
   border-radius: 50%;
 }
 
+.steps button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.steps button:disabled {
+  cursor: default;
+}
+
+/* Steps that can be opened look like links, also on touch screens. */
+.steps button:enabled {
+  color: var(--primary);
+}
+
+.steps button:enabled:hover {
+  text-decoration: underline;
+}
+
+.steps button:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
 [aria-current] .step-number {
   background: var(--text);
   border-color: var(--text);
@@ -218,6 +249,25 @@ img {
   border-radius: 16px;
   position: sticky;
   top: 1rem;
+}
+
+.back {
+  justify-self: start;
+  margin-bottom: 0.75rem;
+}
+
+.notice {
+  margin-bottom: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--card);
+  font-weight: 600;
+}
+
+/* In a confirmed listing the choice made must stay easy to read. */
+.readonly .button[aria-pressed='true'] {
+  opacity: 1;
 }
 
 fieldset {
