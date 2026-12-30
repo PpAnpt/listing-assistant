@@ -18,11 +18,11 @@ The title and description are built only from what the seller accepted, edited o
 2. **Review** each claim, then confirm.
 3. **Copy** the title and the description.
 
-<!-- Screenshots: add the files to docs/images/, then remove these comment lines.
-![Upload](docs/images/1-upload.png)
-![Review](docs/images/2-review.png)
-![Copy](docs/images/3-copy.png)
--->
+![Upload: a photo of a phone is selected](docs/images/1-upload.png)
+
+![Review: each claim shows its source and evidence, and the seller decides on each one](docs/images/2-review.png)
+
+![Copy: the finished title and description](docs/images/3-copy.png)
 
 ## Architecture
 
@@ -149,6 +149,23 @@ If Windows Application Control blocks the lint binary, run lint in Docker from t
 docker run --rm -v "${PWD}/web:/src:ro" node:24-alpine sh -c 'mkdir /tmp/web && cd /src && tar --exclude=./node_modules --exclude=./dist --exclude="*.local" -cf - . | tar -xf - -C /tmp/web && cd /tmp/web && npm ci && npm run lint'
 ```
 
+### End-to-end test
+
+One Playwright test covers upload, review, confirm, copy and "List another item". It starts its own database, mock API and web server on ports 5440, 8090 and 5190, and removes them afterwards, so it never calls Gemini. It needs Docker.
+
+```bash
+cd web
+npm run e2e
+```
+
+It uses the installed Microsoft Edge. To use another Chromium-based browser, set `E2E_CHANNEL`, for example on a Mac with Google Chrome:
+
+```bash
+E2E_CHANNEL=chrome npm run e2e
+```
+
+The screenshots above come from `npm run screenshots -- <path to a photo>`, run against a web app whose API is in Gemini mode. It sends the photo to Gemini.
+
 ## Limitations
 
 - Runs locally only. Not deployed, and there is no CI.
@@ -159,7 +176,7 @@ docker run --rm -v "${PWD}/web:/src:ro" node:24-alpine sh -c 'mkdir /tmp/web && 
 - Reloading the page or using the browser's Back button loses the listing on screen. There is no page to reopen saved listings.
 - Copy buttons need `localhost` or HTTPS.
 - The app is in English only.
-- The web tests cover logic, not components. The database layer has no automated tests.
+- The web unit tests cover logic, not components; one end-to-end test covers the main path. The database layer has no unit tests.
 
 ## Who did what
 

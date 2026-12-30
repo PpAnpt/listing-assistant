@@ -56,3 +56,9 @@ docker run --rm -v "${PWD}/web:/src:ro" node:24-alpine sh -c 'mkdir /tmp/web && 
 ## README (P11, #10)
 - คำสั่งรัน backend ใน Docker ตั้ง `DATABASE_URL` เป็น `host.docker.internal` เพราะใน container `localhost` คือตัว container เอง บน Linux ต้องมี `--add-host=host.docker.internal:host-gateway`
 - `-e` ชนะค่าใน `.env` เพราะ `godotenv.Load` ไม่เขียนทับ env ที่มีอยู่แล้ว
+
+## E2E และ screenshot (#25)
+- `npm run e2e` เปิดฐานข้อมูล, backend mock และ Vite ของตัวเอง (5440, 8090, 5190) แล้วลบทิ้งใน `globalTeardown`
+- backend ของ test mount เฉพาะ `api/` จึงไม่เห็น `.env` และ test เช็กว่า `/healthz` เป็น mock ก่อนอัปโหลด
+- ดัก request ต้องเช็ก `pathname.startsWith('/api/')` เพราะ Vite เสิร์ฟไฟล์ใต้ `/src/api/` ด้วย
+- ถ่าย screenshot ให้ตั้ง `reducedMotion: 'reduce'` ไม่งั้นอาจได้ภาพตอน transition ยังไม่จบ
