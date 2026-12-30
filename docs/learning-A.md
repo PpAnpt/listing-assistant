@@ -34,3 +34,10 @@ docker run --rm -v "${PWD}/web:/src:ro" node:24-alpine sh -c 'mkdir /tmp/web && 
 - `white-space: pre-wrap` ทำให้ `\n` ใน description ขึ้นบรรทัดใหม่
 - `navigator.clipboard` ใช้ได้เฉพาะ `https` หรือ `localhost` ถ้าเปิดจากมือถือผ่าน IP ในวง LAN จะ copy ไม่ได้ และหน้าเว็บจะบอกให้เลือกข้อความเอง
 - "List another item" ล้าง state ใน `App` หน้าอื่นถูก unmount ข้อมูลในหน้าจึงหายไปเอง
+
+## การย้อนกลับ (P5, #6)
+- ของที่ต้องอยู่ข้ามหน้า (รูป, draft, ข้อที่เลือก, เวลาเริ่ม) อยู่ใน reducer `web/src/lib/session.ts` เพราะ state ในหน้าจะหายเมื่อหน้าถูก unmount
+- รู้ว่ารูปเปลี่ยนไหมจากการเทียบ object `File` ตัวเดิม (`draft.file === file`) การเลือกไฟล์เดิมจากกล่องเลือกไฟล์อีกรอบนับเป็นรูปใหม่
+- `startedAt` เก็บคู่กับ draft `secondsSpent` จึงไม่รีเซ็ตตอนสลับหน้า
+- `autoFocus` ต้องเปิดเฉพาะตอนเพิ่งกด Edit ไม่งั้นตอนกลับมาหน้าเดิมจะ focus และเลื่อนจอเอง
+- ปุ่ม Back ของเบราว์เซอร์ไม่ได้ผูกกับขั้นตอนเหล่านี้

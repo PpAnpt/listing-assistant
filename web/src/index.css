@@ -82,6 +82,54 @@ p {
   border-radius: 50%;
 }
 
+.steps button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.steps button:disabled {
+  cursor: default;
+}
+
+/* Steps that can be opened are darker than the ones ahead, also on touch screens. */
+.steps button:enabled {
+  color: var(--text);
+}
+
+.step-number {
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    color 150ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-number {
+    transition: none;
+  }
+}
+
+@media (hover: hover) {
+  .steps button:enabled:hover .step-number {
+    background: var(--text);
+    border-color: var(--text);
+    color: #fff;
+  }
+}
+
+.steps button:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
 [aria-current] .step-number {
   background: var(--text);
   border-color: var(--text);
@@ -143,6 +191,38 @@ main {
   background: var(--text);
   border-color: var(--text);
   color: #fff;
+}
+
+.button {
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    color 150ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition: none;
+  }
+}
+
+/* :enabled leaves out disabled buttons, including all those on a read-only page. */
+@media (hover: hover) {
+  .primary:enabled:hover {
+    background: #2a34a8;
+  }
+
+  button.secondary:enabled:hover,
+  input:enabled + label.secondary:hover {
+    background: #f1f2f6;
+    border-color: #a9aebb;
+  }
+
+  /* A selected choice stays dark. */
+  .button[aria-pressed='true']:enabled:hover {
+    background: #3a3f4b;
+    border-color: #3a3f4b;
+  }
 }
 
 .button:disabled,
@@ -218,6 +298,25 @@ img {
   border-radius: 16px;
   position: sticky;
   top: 1rem;
+}
+
+.back {
+  justify-self: start;
+  margin-bottom: 0.75rem;
+}
+
+.notice {
+  margin-bottom: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--card);
+  font-weight: 600;
+}
+
+/* In a confirmed listing the choice made must stay easy to read. */
+.readonly .button[aria-pressed='true'] {
+  opacity: 1;
 }
 
 fieldset {
