@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, getListing, listMarket, listingPhotoUrl } from '../api/client'
 import type { Category, Listing, MarketListResponse, MarketSort } from '../api/types'
+import { formatBaht } from '../lib/format'
 
 interface Props {
   onClose: () => void
@@ -13,10 +14,6 @@ const CATEGORY_LABELS: Record<Category, string> = {
   clothing: 'Clothing',
   book: 'Book',
   other: 'Other',
-}
-
-function formatBaht(priceBaht: number): string {
-  return `${priceBaht.toLocaleString('en-US')} THB`
 }
 
 interface Filters {

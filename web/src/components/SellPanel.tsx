@@ -1,19 +1,18 @@
 import { useState, type FormEvent } from 'react'
 import { ApiError, hideListing, listingPhotoUrl, publishListing, setListingPrice, showListing } from '../api/client'
 import type { Listing } from '../api/types'
+import { formatBaht } from '../lib/format'
 
 interface Props {
   listing: Listing
   onUpdate: (listing: Listing) => void
-}
-
-function formatBaht(priceBaht: number): string {
-  return `${priceBaht.toLocaleString('en-US')} THB`
+  /** Only the controls, for a listing card that already shows the photo, price and status. */
+  compact?: boolean
 }
 
 /** The price-and-publish controls for a listing the current user owns. Used both right after
- * confirming a listing and on the "My listings" page. */
-export function SellPanel({ listing, onUpdate }: Props) {
+ * confirming a listing and, in compact form, on the "My listings" page. */
+export function SellPanel({ listing, onUpdate, compact = false }: Props) {
   const [price, setPrice] = useState(listing.priceBaht !== null ? String(listing.priceBaht) : '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -38,6 +37,46 @@ export function SellPanel({ listing, onUpdate }: Props) {
     } else {
       void run(() => setListingPrice(listing.id, priceBaht))
     }
+  }
+
+  if (compact) {
+    const hidden = listing.marketStatus === 'hidden'
+    return (
+      <div className="my-card-controls">
+        <form className="my-card-price" onSubmit={handlePriceSubmit}>
+          <label htmlFor={`price-${listing.id}`} className="visually-hidden">
+            Price (THB)
+          </label>
+          <input
+            id={`price-${listing.id}`}
+            type="number"
+            inputMode="numeric"
+            placeholder="THB"
+            min={1}
+            max={10_000_000}
+            step={1}
+            value={price}
+            onChange={(event) => setPrice(event.target.value)}
+            disabled={busy}
+            required
+          />
+          <button type="submit" className="button secondary" disabled={busy}>
+            {listing.marketStatus === 'unpublished' ? 'Publish' : 'Save'}
+          </button>
+        </form>
+        {error && <p role="alert">{error}</p>}
+        {listing.marketStatus !== 'unpublished' && (
+          <button
+            type="button"
+            className="button secondary"
+            disabled={busy}
+            onClick={() => void run(() => (hidden ? showListing(listing.id) : hideListing(listing.id)))}
+          >
+            {hidden ? 'Show on marketplace' : 'Hide from marketplace'}
+          </button>
+        )}
+      </div>
+    )
   }
 
   return (

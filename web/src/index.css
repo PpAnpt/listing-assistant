@@ -170,19 +170,47 @@ html {
   border-radius: 12px;
 }
 
-.my-listings {
-  display: grid;
-  gap: 1rem;
-  margin: 1rem 0 0;
-  padding: 0;
-  list-style: none;
+/* "My listings" reuses the marketplace grid and card, with wider cards that hold controls. */
+.my-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
 }
 
-.my-listings > li {
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  text-align: left;
+.my-card {
+  min-width: 0;
+  cursor: default;
+}
+
+.my-card img,
+.my-card .market-card-no-photo {
+  height: auto;
+  aspect-ratio: 4 / 3;
+}
+
+/* Always two lines tall at most, so a long title cannot stretch a card. */
+.my-card-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 1rem;
+  margin: 0;
+}
+
+.my-card .badge {
+  align-self: flex-start;
+}
+
+/* Pushed to the bottom, so controls line up across a row. */
+.my-card-controls {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: auto;
+  padding-top: 0.25rem;
+}
+
+.my-card-price {
+  display: flex;
+  gap: 0.5rem;
 }
 
 .account {
@@ -384,6 +412,11 @@ input:focus-visible + .button {
   margin: 0 auto;
 }
 
+/* Wider than the other centered pages, so the card grid has room on a desktop. */
+.upload.my-page {
+  max-width: 72rem;
+}
+
 .upload h1 {
   text-align: center;
 }
@@ -551,7 +584,13 @@ fieldset {
   font-size: 0.875rem;
 }
 
-.field input {
+.my-card-price input {
+  flex: 1;
+  min-width: 0;
+}
+
+.field input,
+.my-card-price input {
   width: 100%;
   height: 44px;
   padding: 0 0.75rem;

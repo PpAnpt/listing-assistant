@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { ApiError, myListings } from '../api/client'
-import type { Listing } from '../api/types'
+import { ApiError, listingPhotoUrl, myListings } from '../api/client'
+import type { Listing, MarketStatus } from '../api/types'
+import { formatBaht } from '../lib/format'
 import { SellPanel } from './SellPanel'
 
 interface Props {
@@ -11,6 +12,12 @@ type State =
   | { status: 'loading' }
   | { status: 'error'; message: string }
   | { status: 'ready'; listings: Listing[] }
+
+const STATUS_BADGES: Record<MarketStatus, { label: string; className: string }> = {
+  published: { label: 'Published', className: 'badge visible' },
+  hidden: { label: 'Hidden', className: 'badge inferred' },
+  unpublished: { label: 'Not published', className: 'badge unknown' },
+}
 
 export function MyListingsPage({ onClose }: Props) {
   const [state, setState] = useState<State>({ status: 'loading' })
@@ -39,7 +46,7 @@ export function MyListingsPage({ onClose }: Props) {
   }
 
   return (
-    <div className="upload">
+    <div className="upload my-page">
       <button type="button" className="button secondary back" onClick={onClose}>
         Back
       </button>
@@ -50,11 +57,22 @@ export function MyListingsPage({ onClose }: Props) {
         <p className="muted">You haven't confirmed any listings yet.</p>
       )}
       {state.status === 'ready' && (
-        <ul className="my-listings">
+        <ul className="market-grid my-grid">
           {state.listings.map((l) => (
-            <li key={l.id}>
-              <h2>{l.title || '(untitled)'}</h2>
-              <SellPanel listing={l} onUpdate={updateListing} />
+            <li key={l.id} className="market-card my-card">
+              {l.hasPhoto ? (
+                <img src={listingPhotoUrl(l.id)} alt="" loading="lazy" />
+              ) : (
+                <div className="market-card-no-photo" aria-hidden="true" />
+              )}
+              <h2 className="market-card-title my-card-title" title={l.title}>
+                {l.title || '(untitled)'}
+              </h2>
+              <p className={l.priceBaht !== null ? 'market-price' : 'muted'}>
+                {l.priceBaht !== null ? formatBaht(l.priceBaht) : 'No price yet'}
+              </p>
+              <span className={STATUS_BADGES[l.marketStatus].className}>{STATUS_BADGES[l.marketStatus].label}</span>
+              <SellPanel listing={l} onUpdate={updateListing} compact />
             </li>
           ))}
         </ul>
