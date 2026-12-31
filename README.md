@@ -162,6 +162,8 @@ docker run --rm -v "${PWD}:/src" -w /src/api golang:1.27 go test ./...
 
 On Mac/Linux, use `"$PWD:/src"`.
 
+The database tests are skipped unless `TEST_DATABASE_URL` is set. Use a throwaway database, for example by adding `--add-host=host.docker.internal:host-gateway -e "TEST_DATABASE_URL=postgres://..."` to the command above.
+
 Web tests, build and lint:
 
 ```bash
