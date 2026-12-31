@@ -25,9 +25,15 @@ import (
 type fakeStore struct {
 	pingErr error
 
-	createFn  func(ctx context.Context, category, aiMode string, modelName *string, latencyMs *int, claims []rules.Claim) (*listing.Listing, error)
+	createFn  func(ctx context.Context, in store.NewListing) (*listing.Listing, error)
 	getFn     func(ctx context.Context, id string) (*listing.Listing, error)
-	confirmFn func(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction) (string, string, error)
+	confirmFn func(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction, requesterID *string) (string, string, error)
+
+	getListingPhotoFn        func(ctx context.Context, id string) ([]byte, string, *string, error)
+	publishListingFn         func(ctx context.Context, id, requesterID string, priceBaht int) (*listing.Listing, error)
+	setListingPriceFn        func(ctx context.Context, id, requesterID string, priceBaht int) (*listing.Listing, error)
+	setListingMarketStatusFn func(ctx context.Context, id, requesterID, newStatus string) (*listing.Listing, error)
+	listOwnerListingsFn      func(ctx context.Context, ownerID string) ([]listing.Listing, error)
 
 	createUserFn    func(ctx context.Context, email, passwordHash, displayName, role string) (*auth.User, error)
 	verifyLoginFn   func(ctx context.Context, email, password string) (*auth.User, error)
@@ -38,16 +44,36 @@ type fakeStore struct {
 
 func (f *fakeStore) Ping(ctx context.Context) error { return f.pingErr }
 
-func (f *fakeStore) CreateListing(ctx context.Context, category, aiMode string, modelName *string, latencyMs *int, claims []rules.Claim) (*listing.Listing, error) {
-	return f.createFn(ctx, category, aiMode, modelName, latencyMs, claims)
+func (f *fakeStore) CreateListing(ctx context.Context, in store.NewListing) (*listing.Listing, error) {
+	return f.createFn(ctx, in)
 }
 
 func (f *fakeStore) GetListing(ctx context.Context, id string) (*listing.Listing, error) {
 	return f.getFn(ctx, id)
 }
 
-func (f *fakeStore) ConfirmListing(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction) (string, string, error) {
-	return f.confirmFn(ctx, id, secondsSpent, actions)
+func (f *fakeStore) ConfirmListing(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction, requesterID *string) (string, string, error) {
+	return f.confirmFn(ctx, id, secondsSpent, actions, requesterID)
+}
+
+func (f *fakeStore) GetListingPhoto(ctx context.Context, id string) ([]byte, string, *string, error) {
+	return f.getListingPhotoFn(ctx, id)
+}
+
+func (f *fakeStore) PublishListing(ctx context.Context, id, requesterID string, priceBaht int) (*listing.Listing, error) {
+	return f.publishListingFn(ctx, id, requesterID, priceBaht)
+}
+
+func (f *fakeStore) SetListingPrice(ctx context.Context, id, requesterID string, priceBaht int) (*listing.Listing, error) {
+	return f.setListingPriceFn(ctx, id, requesterID, priceBaht)
+}
+
+func (f *fakeStore) SetListingMarketStatus(ctx context.Context, id, requesterID, newStatus string) (*listing.Listing, error) {
+	return f.setListingMarketStatusFn(ctx, id, requesterID, newStatus)
+}
+
+func (f *fakeStore) ListOwnerListings(ctx context.Context, ownerID string) ([]listing.Listing, error) {
+	return f.listOwnerListingsFn(ctx, ownerID)
 }
 
 func (f *fakeStore) CreateUser(ctx context.Context, email, passwordHash, displayName, role string) (*auth.User, error) {
@@ -119,9 +145,9 @@ func TestHandleCreateDraft_Success(t *testing.T) {
 		},
 	}}
 	var gotClaims []rules.Claim
-	st := &fakeStore{createFn: func(ctx context.Context, category, aiMode string, modelName *string, latencyMs *int, claims []rules.Claim) (*listing.Listing, error) {
-		gotClaims = claims
-		return &listing.Listing{ID: validUUID, Status: "reviewing", Category: category, AIMode: aiMode}, nil
+	st := &fakeStore{createFn: func(ctx context.Context, in store.NewListing) (*listing.Listing, error) {
+		gotClaims = in.Claims
+		return &listing.Listing{ID: validUUID, Status: "reviewing", Category: in.Category, AIMode: in.AIMode}, nil
 	}}
 	s := NewServer(st, analyzer, "mock", "")
 
@@ -223,8 +249,8 @@ func TestHandleCreateDraft_ImageOverImageLimitButWithinRequestBuffer(t *testing.
 
 func TestHandleCreateDraft_ImageJustUnderLimitSucceeds(t *testing.T) {
 	analyzer := &fakeAnalyzer{result: &ai.DraftResult{Category: "phone"}}
-	st := &fakeStore{createFn: func(ctx context.Context, category, aiMode string, modelName *string, latencyMs *int, claims []rules.Claim) (*listing.Listing, error) {
-		return &listing.Listing{ID: validUUID, Status: "reviewing", Category: category, AIMode: aiMode}, nil
+	st := &fakeStore{createFn: func(ctx context.Context, in store.NewListing) (*listing.Listing, error) {
+		return &listing.Listing{ID: validUUID, Status: "reviewing", Category: in.Category, AIMode: in.AIMode}, nil
 	}}
 	s := NewServer(st, analyzer, "mock", "")
 
@@ -327,7 +353,7 @@ func TestHandleGetListing_NotFound(t *testing.T) {
 // ---- PUT /api/listings/{id} ----
 
 func TestHandleConfirmListing_Success(t *testing.T) {
-	st := &fakeStore{confirmFn: func(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction) (string, string, error) {
+	st := &fakeStore{confirmFn: func(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction, requesterID *string) (string, string, error) {
 		if secondsSpent != 95 || len(actions) != 1 || actions[0].Action != "accept" {
 			t.Errorf("unexpected args: secondsSpent=%d actions=%+v", secondsSpent, actions)
 		}
@@ -375,6 +401,7 @@ func TestHandleConfirmListing_Errors(t *testing.T) {
 		wantCode   string
 	}{
 		{"not found", store.ErrNotFound, http.StatusNotFound, "not_found"},
+		{"forbidden (not the owner)", store.ErrForbidden, http.StatusNotFound, "not_found"},
 		{"already confirmed", store.ErrAlreadyConfirmed, http.StatusConflict, "already_confirmed"},
 		{"invalid_request", &listing.ConfirmError{Code: "invalid_request", Message: "x"}, http.StatusBadRequest, "invalid_request"},
 		{"invalid_action", &listing.ConfirmError{Code: "invalid_action", Message: "x"}, http.StatusUnprocessableEntity, "invalid_action"},
@@ -384,7 +411,7 @@ func TestHandleConfirmListing_Errors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			st := &fakeStore{confirmFn: func(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction) (string, string, error) {
+			st := &fakeStore{confirmFn: func(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction, requesterID *string) (string, string, error) {
 				return "", "", tt.err
 			}}
 			s := NewServer(st, &fakeAnalyzer{}, "mock", "")

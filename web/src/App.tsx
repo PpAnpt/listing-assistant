@@ -2,6 +2,7 @@ import { useEffect, useReducer, useState } from 'react'
 import { logout, me } from './api/client'
 import { AuthPanel } from './components/AuthPanel'
 import { Header } from './components/Header'
+import { MyListingsPage } from './components/MyListingsPage'
 import { ResultPage } from './components/ResultPage'
 import { ReviewPage } from './components/ReviewPage'
 import { UploadForm } from './components/UploadForm'
@@ -14,6 +15,7 @@ export default function App() {
 
   const [auth, setAuth] = useState<AuthState>(initialAuthState)
   const [showAuthPanel, setShowAuthPanel] = useState(false)
+  const [showMyListings, setShowMyListings] = useState(false)
 
   // Checks for an existing session once, on load.
   useEffect(() => {
@@ -33,12 +35,13 @@ export default function App() {
   async function handleLogout() {
     await logout()
     setAuth({ status: 'anonymous', user: null })
+    setShowMyListings(false)
   }
 
   // Each page starts at the top, even after scrolling down a long review.
   useEffect(() => {
     window.scrollTo(0, 0)
-  }, [view, showAuthPanel])
+  }, [view, showAuthPanel, showMyListings])
 
   return (
     <>
@@ -49,6 +52,7 @@ export default function App() {
         auth={auth}
         onAccountClick={() => setShowAuthPanel(true)}
         onLogout={handleLogout}
+        onMyListingsClick={() => setShowMyListings(true)}
       />
       <main>
         {showAuthPanel ? (
@@ -59,6 +63,8 @@ export default function App() {
             }}
             onCancel={() => setShowAuthPanel(false)}
           />
+        ) : showMyListings ? (
+          <MyListingsPage onClose={() => setShowMyListings(false)} />
         ) : view === 'copy' && result ? (
           <ResultPage
             result={result}

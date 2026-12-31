@@ -6,6 +6,7 @@ import type {
   ErrorResponse,
   Listing,
   LoginRequest,
+  MyListingsResponse,
   RegisterRequest,
   User,
 } from './types'
@@ -28,6 +29,9 @@ const ERROR_MESSAGES: Record<ErrorCode, string> = {
   email_taken: 'An account with this email already exists.',
   invalid_credentials: 'Incorrect email or password.',
   unauthorized: 'Please log in to continue.',
+  invalid_price: 'Price must be a whole number between 1 and 10,000,000 baht.',
+  not_confirmed: 'Confirm the listing before publishing it.',
+  not_published: 'Publish the listing with a price first.',
   internal: 'Something went wrong on the server. Please try again.',
   ai_bad_output: 'The AI returned a result we could not use. Please try again.',
   ai_unavailable: 'The AI service is unavailable. Please try again later.',
@@ -62,11 +66,47 @@ export async function confirmListing(id: string, body: ConfirmRequest): Promise<
     // The confirm may have already gone through on a previous attempt whose response was lost.
     // Fetch the stored listing instead of leaving the seller with nothing to copy.
     if (error instanceof ApiError && error.code === 'already_confirmed') {
-      const listing = await request<Listing>(`/api/listings/${encodeURIComponent(id)}`, { method: 'GET' })
+      const listing = await getListing(id)
       return { id: listing.id, status: listing.status, title: listing.title, description: listing.description }
     }
     throw error
   }
+}
+
+export async function getListing(id: string): Promise<Listing> {
+  return request<Listing>(`/api/listings/${encodeURIComponent(id)}`, { method: 'GET' })
+}
+
+export function listingPhotoUrl(id: string): string {
+  return `/api/listings/${encodeURIComponent(id)}/photo`
+}
+
+export async function publishListing(id: string, priceBaht: number): Promise<Listing> {
+  return request<Listing>(`/api/listings/${encodeURIComponent(id)}/publish`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ priceBaht }),
+  })
+}
+
+export async function setListingPrice(id: string, priceBaht: number): Promise<Listing> {
+  return request<Listing>(`/api/listings/${encodeURIComponent(id)}/price`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ priceBaht }),
+  })
+}
+
+export async function hideListing(id: string): Promise<Listing> {
+  return request<Listing>(`/api/listings/${encodeURIComponent(id)}/hide`, { method: 'POST' })
+}
+
+export async function showListing(id: string): Promise<Listing> {
+  return request<Listing>(`/api/listings/${encodeURIComponent(id)}/show`, { method: 'POST' })
+}
+
+export async function myListings(): Promise<Listing[]> {
+  return (await request<MyListingsResponse>('/api/me/listings', { method: 'GET' })).listings
 }
 
 export async function register(body: RegisterRequest): Promise<User> {

@@ -73,5 +73,10 @@ test('upload, review, confirm, copy and start again', async ({ page, request, co
   await expect(page.getByText('No photo selected')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Analyze photo' })).toBeDisabled()
 
-  expect(sent).toEqual(['POST', 'PUT'])
+  // Exactly one create (POST) and one confirm (PUT). After that, the result page checks
+  // ownership with a GET of its own (to decide whether to show the sell panel) -- fired once
+  // or twice depending on whether React's StrictMode double-invokes the effect -- so only the
+  // method is checked, not the count.
+  expect(sent.slice(0, 2)).toEqual(['POST', 'PUT'])
+  expect(sent.slice(2).every((method) => method === 'GET')).toBe(true)
 })

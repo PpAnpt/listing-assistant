@@ -1,5 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { confirmListing, createDraft, login, logout, me, register } from './client'
+import {
+  confirmListing,
+  createDraft,
+  getListing,
+  hideListing,
+  listingPhotoUrl,
+  login,
+  logout,
+  me,
+  myListings,
+  publishListing,
+  register,
+  setListingPrice,
+  showListing,
+} from './client'
 
 const image = new File(['x'], 'photo.png', { type: 'image/png' })
 
@@ -155,5 +169,73 @@ describe('me', () => {
   it('still throws for other errors', async () => {
     respond('{"error":{"code":"internal","message":"boom"}}', 500)
     await expect(me()).rejects.toThrow()
+  })
+})
+
+const listingJSON =
+  '{"id":"abc","status":"confirmed","category":"phone","aiMode":"mock","title":"T","description":"D",' +
+  '"claims":[],"isOwner":true,"hasPhoto":true,"priceBaht":500,"marketStatus":"published"}'
+
+describe('getListing', () => {
+  it('fetches by id', async () => {
+    const fetchMock = respond(listingJSON, 200)
+    await expect(getListing('abc')).resolves.toMatchObject({ id: 'abc', isOwner: true })
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/listings/abc')
+  })
+})
+
+describe('listingPhotoUrl', () => {
+  it('builds the photo path, escaping the id', () => {
+    expect(listingPhotoUrl('a b')).toBe('/api/listings/a%20b/photo')
+  })
+})
+
+describe('publishListing', () => {
+  it('posts the price as JSON', async () => {
+    const fetchMock = respond(listingJSON, 200)
+    await publishListing('abc', 500)
+    const [path, init] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/listings/abc/publish')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body as string)).toEqual({ priceBaht: 500 })
+  })
+
+  it('shows a readable message for an out-of-range price', async () => {
+    respond('{"error":{"code":"invalid_price","message":"x"}}', 422)
+    await expect(publishListing('abc', 0)).rejects.toThrow('between 1 and 10,000,000')
+  })
+})
+
+describe('setListingPrice', () => {
+  it('patches the price as JSON', async () => {
+    const fetchMock = respond(listingJSON, 200)
+    await setListingPrice('abc', 999)
+    const [path, init] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/listings/abc/price')
+    expect(init.method).toBe('PATCH')
+    expect(JSON.parse(init.body as string)).toEqual({ priceBaht: 999 })
+  })
+})
+
+describe('hideListing and showListing', () => {
+  it('hide posts to .../hide', async () => {
+    const fetchMock = respond(listingJSON, 200)
+    await hideListing('abc')
+    expect(fetchMock.mock.calls[0]).toEqual(['/api/listings/abc/hide', expect.objectContaining({ method: 'POST' })])
+  })
+
+  it('show posts to .../show', async () => {
+    const fetchMock = respond(listingJSON, 200)
+    await showListing('abc')
+    expect(fetchMock.mock.calls[0]).toEqual(['/api/listings/abc/show', expect.objectContaining({ method: 'POST' })])
+  })
+})
+
+describe('myListings', () => {
+  it('unwraps the listings array', async () => {
+    respond(`{"listings":[${listingJSON}]}`, 200)
+    const got = await myListings()
+    expect(got).toHaveLength(1)
+    expect(got[0]).toMatchObject({ id: 'abc' })
   })
 })

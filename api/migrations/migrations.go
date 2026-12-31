@@ -8,3 +8,6 @@ var Init string
 
 //go:embed 002_users.sql
 var Users string
+
+//go:embed 003_sell_listing.sql
+var SellListing string

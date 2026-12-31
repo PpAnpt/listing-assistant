@@ -15,6 +15,7 @@ import (
 	"listing-assistant/api/internal/ai"
 	"listing-assistant/api/internal/auth"
 	"listing-assistant/api/internal/listing"
+	"listing-assistant/api/internal/photo"
 	"listing-assistant/api/internal/rules"
 	"listing-assistant/api/internal/store"
 )
@@ -37,9 +38,15 @@ type Pinger interface {
 // can be unit-tested with a fake instead of a real Postgres
 type DataStore interface {
 	Pinger
-	CreateListing(ctx context.Context, category, aiMode string, modelName *string, latencyMs *int, claims []rules.Claim) (*listing.Listing, error)
+	CreateListing(ctx context.Context, in store.NewListing) (*listing.Listing, error)
 	GetListing(ctx context.Context, id string) (*listing.Listing, error)
-	ConfirmListing(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction) (title, description string, err error)
+	ConfirmListing(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction, requesterID *string) (title, description string, err error)
+
+	GetListingPhoto(ctx context.Context, id string) (data []byte, contentType string, ownerID *string, err error)
+	PublishListing(ctx context.Context, id, requesterID string, priceBaht int) (*listing.Listing, error)
+	SetListingPrice(ctx context.Context, id, requesterID string, priceBaht int) (*listing.Listing, error)
+	SetListingMarketStatus(ctx context.Context, id, requesterID, newStatus string) (*listing.Listing, error)
+	ListOwnerListings(ctx context.Context, ownerID string) ([]listing.Listing, error)
 
 	CreateUser(ctx context.Context, email, passwordHash, displayName, role string) (*auth.User, error)
 	VerifyLogin(ctx context.Context, email, password string) (*auth.User, error)
@@ -65,6 +72,12 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/drafts", s.handleCreateDraft)
 	mux.HandleFunc("GET /api/listings/{id}", s.handleGetListing)
 	mux.HandleFunc("PUT /api/listings/{id}", s.handleConfirmListing)
+	mux.HandleFunc("GET /api/listings/{id}/photo", s.handleGetListingPhoto)
+	mux.HandleFunc("POST /api/listings/{id}/publish", s.handlePublishListing)
+	mux.HandleFunc("PATCH /api/listings/{id}/price", s.handleSetListingPrice)
+	mux.HandleFunc("POST /api/listings/{id}/hide", s.handleHideListing)
+	mux.HandleFunc("POST /api/listings/{id}/show", s.handleShowListing)
+	mux.HandleFunc("GET /api/me/listings", s.handleMyListings)
 	mux.HandleFunc("POST /api/auth/register", s.handleRegister)
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
@@ -152,7 +165,33 @@ func (s *Server) handleCreateDraft(w http.ResponseWriter, r *http.Request) {
 		modelName = &s.GeminiModel
 	}
 
-	l, err := s.Store.CreateListing(r.Context(), category, s.AIMode, modelName, &latencyMs, claims)
+	in := store.NewListing{
+		Category:  category,
+		AIMode:    s.AIMode,
+		ModelName: modelName,
+		LatencyMs: &latencyMs,
+		Claims:    claims,
+	}
+
+	// The photo is only ever persisted for a logged-in seller, who can later price and publish
+	// it; an anonymous draft keeps v1's behavior of never storing the image.
+	if user, err := s.currentUser(r); err == nil {
+		processed, err := photo.Process(data, mimeType)
+		if err != nil {
+			log.Printf("httpapi: process photo: %v", err)
+			message := "could not process image"
+			if errors.Is(err, photo.ErrTooLarge) {
+				message = "image dimensions are too large"
+			}
+			writeError(w, http.StatusBadRequest, "invalid_file", message)
+			return
+		}
+		in.OwnerID = &user.ID
+		in.PhotoData = processed
+		in.PhotoContentType = photo.OutputContentType
+	}
+
+	l, err := s.Store.CreateListing(r.Context(), in)
 	if err != nil {
 		log.Printf("httpapi: create listing: %v", err)
 		writeError(w, http.StatusInternalServerError, "internal", "could not save listing")
@@ -224,6 +263,17 @@ func (s *Server) handleGetListing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// An anonymous (ownerless) listing stays open to anyone, matching v1. An owned listing is
+	// reported as not_found to anyone but its owner, so a stranger can't tell it exists.
+	user, _ := s.currentUser(r)
+	if l.OwnerID != nil {
+		if user == nil || user.ID != *l.OwnerID {
+			writeError(w, http.StatusNotFound, "not_found", "listing not found")
+			return
+		}
+		l.IsOwner = true
+	}
+
 	writeJSON(w, http.StatusOK, l)
 }
 
@@ -263,7 +313,12 @@ func (s *Server) handleConfirmListing(w http.ResponseWriter, r *http.Request) {
 		actions[i] = listing.ConfirmAction{ID: c.ID, Action: c.Action, Value: c.Value}
 	}
 
-	title, description, err := s.Store.ConfirmListing(r.Context(), id, req.SecondsSpent, actions)
+	var requesterID *string
+	if user, err := s.currentUser(r); err == nil {
+		requesterID = &user.ID
+	}
+
+	title, description, err := s.Store.ConfirmListing(r.Context(), id, req.SecondsSpent, actions, requesterID)
 	if err != nil {
 		writeConfirmError(w, err)
 		return
@@ -279,7 +334,8 @@ func (s *Server) handleConfirmListing(w http.ResponseWriter, r *http.Request) {
 
 func writeConfirmError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrForbidden):
+		// A non-owner gets the same not_found as a listing that doesn't exist.
 		writeError(w, http.StatusNotFound, "not_found", "listing not found")
 	case errors.Is(err, store.ErrAlreadyConfirmed):
 		writeError(w, http.StatusConflict, "already_confirmed", "listing is already confirmed")
