@@ -52,22 +52,71 @@ html {
   position: sticky;
   top: 0;
   z-index: 10;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  grid-template-areas: 'brand tabs account';
   align-items: center;
   gap: 0.5rem 1rem;
-  padding: 1rem clamp(1rem, 4vw, 2rem);
+  padding: 0.75rem clamp(1rem, 4vw, 2rem);
   background: var(--card);
   border-bottom: 1px solid var(--border);
 }
 
 .brand {
+  grid-area: brand;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tabs {
+  grid-area: tabs;
+  display: flex;
+  gap: 0.25rem;
+}
+
+.tab {
+  min-height: 44px;
+  padding: 0 1rem;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tab[aria-current] {
+  border-bottom-color: var(--primary);
+  color: var(--text);
   font-weight: 700;
 }
 
-.market {
-  max-width: 72rem;
+@media (hover: hover) {
+  .tab:hover {
+    color: var(--text);
+    background: #f1f2f6;
+  }
+}
+
+.tab:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Two lines on a phone: the name and account button, then the tabs across the full width. */
+@media (max-width: 640px) {
+  .header {
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      'brand account'
+      'tabs tabs';
+  }
+
+  .tab {
+    flex: 1;
+    padding: 0 0.25rem;
+  }
 }
 
 .market-filters {
@@ -170,31 +219,62 @@ html {
   border-radius: 12px;
 }
 
-.my-listings {
-  display: grid;
-  gap: 1rem;
-  margin: 1rem 0 0;
-  padding: 0;
-  list-style: none;
+/* "My listings" reuses the marketplace grid and card, with wider cards that hold controls. */
+.my-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
 }
 
-.my-listings > li {
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  text-align: left;
+.my-card {
+  min-width: 0;
+  cursor: default;
+}
+
+.my-card img,
+.my-card .market-card-no-photo {
+  height: auto;
+  aspect-ratio: 4 / 3;
+}
+
+/* Always two lines tall at most, so a long title cannot stretch a card. */
+.my-card-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 1rem;
+  margin: 0;
+}
+
+.my-card .badge {
+  align-self: flex-start;
+}
+
+/* Pushed to the bottom, so controls line up across a row. */
+.my-card-controls {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: auto;
+  padding-top: 0.25rem;
+}
+
+.my-card-price {
+  display: flex;
+  gap: 0.5rem;
 }
 
 .account {
+  grid-area: account;
+  justify-self: end;
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  min-height: 44px;
+  white-space: nowrap;
 }
 
 .steps {
   display: flex;
+  justify-content: center;
   gap: 1rem;
-  margin: 0;
+  margin: 0 0 1rem;
   padding: 0;
   list-style: none;
   color: var(--muted);
@@ -384,7 +464,27 @@ input:focus-visible + .button {
   margin: 0 auto;
 }
 
+/* Wider than the other centered pages, so the card grids have room on a desktop. */
+.upload.market,
+.upload.my-page {
+  max-width: 72rem;
+}
+
 .upload h1 {
+  text-align: center;
+}
+
+.my-page h2 {
+  text-align: center;
+}
+
+/* .my-card titles are h2 too, and stay left like the rest of the card. */
+.my-page .my-card-title {
+  text-align: left;
+}
+
+.upload-note {
+  margin-bottom: 0.75rem;
   text-align: center;
 }
 
@@ -551,7 +651,13 @@ fieldset {
   font-size: 0.875rem;
 }
 
-.field input {
+.my-card-price input {
+  flex: 1;
+  min-width: 0;
+}
+
+.field input,
+.my-card-price input {
   width: 100%;
   height: 44px;
   padding: 0 0.75rem;

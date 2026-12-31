@@ -9,10 +9,11 @@ interface Props {
   /** The chosen photo already has a draft. */
   analyzed: boolean
   busy: boolean
+  loggedOut: boolean
   dispatch: Dispatch<SessionAction>
 }
 
-export function UploadForm({ file, analyzed, busy, dispatch }: Props) {
+export function UploadForm({ file, analyzed, busy, loggedOut, dispatch }: Props) {
   const [error, setError] = useState<string | null>(null)
   // State updates too late to stop a second submit in the same tick; a ref does not.
   const inFlight = useRef(false)
@@ -57,6 +58,9 @@ export function UploadForm({ file, analyzed, busy, dispatch }: Props) {
   return (
     <div className="upload">
       <h1>Sell it with facts you checked</h1>
+      {loggedOut && (
+        <p className="muted hint upload-note">Want to publish it? Log in before uploading your photo.</p>
+      )}
       <form className="card upload-card" onSubmit={handleSubmit}>
         {file ? (
           <PhotoPreview file={file} />
