@@ -277,6 +277,11 @@ func (s *Server) handleGetListing(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "not_found", "listing not found")
 			return
 		}
+		// Claims hold what the seller rejected and the AI's evidence. Buyers only get what
+		// the seller confirmed: the title and description.
+		if !l.IsOwner {
+			l.Claims = []listing.Claim{}
+		}
 	}
 
 	writeJSON(w, http.StatusOK, l)
