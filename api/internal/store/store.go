@@ -23,6 +23,7 @@ var (
 	ErrAlreadyConfirmed = errors.New("store: listing already confirmed")
 	ErrForbidden        = errors.New("store: not the owner of this listing")
 	ErrNotConfirmed     = errors.New("store: listing is not confirmed yet")
+	ErrNotPublished     = errors.New("store: listing has not been published")
 
 	ErrEmailTaken         = errors.New("store: email already registered")
 	ErrInvalidCredentials = errors.New("store: invalid email or password")
@@ -427,10 +428,26 @@ func (s *Store) SetListingPrice(ctx context.Context, id, requesterID string, pri
 }
 
 // SetListingMarketStatus moves a listing between "published" and "hidden". It is a no-op
-// (but not an error) if the listing is already in the requested status.
+// (but not an error) if the listing is already in the requested status. It returns
+// ErrNotPublished if the listing was never published, or would be shown without a price.
 func (s *Store) SetListingMarketStatus(ctx context.Context, id, requesterID, newStatus string) (*listing.Listing, error) {
 	if err := s.requireOwnedAndConfirmed(ctx, id, requesterID); err != nil {
 		return nil, err
+	}
+	var current string
+	var priceBaht *int
+	if err := s.Pool.QueryRow(ctx, `SELECT market_status, price_baht FROM listings WHERE id = $1`, id).
+		Scan(&current, &priceBaht); err != nil {
+		return nil, fmt.Errorf("store: load market status: %w", err)
+	}
+	// Nothing moves a listing back to unpublished or clears its price, so this check cannot go
+	// stale before the update.
+	allowed := listing.CanHide(current)
+	if newStatus == listing.MarketPublished {
+		allowed = listing.CanShow(current, priceBaht)
+	}
+	if !allowed {
+		return nil, ErrNotPublished
 	}
 	_, err := s.Pool.Exec(ctx, `UPDATE listings SET market_status = $1 WHERE id = $2`, newStatus, id)
 	if err != nil {
