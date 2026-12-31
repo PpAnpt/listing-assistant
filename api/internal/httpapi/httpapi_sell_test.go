@@ -390,3 +390,30 @@ func TestHandleMyListings(t *testing.T) {
 		}
 	})
 }
+
+func TestHandleHideAndShow_Unpublished(t *testing.T) {
+	for _, action := range []string{"hide", "show"} {
+		t.Run(action, func(t *testing.T) {
+			st := &fakeStore{
+				getSessionFn: func(ctx context.Context, token string) (*auth.User, error) {
+					return &auth.User{ID: "user-1"}, nil
+				},
+				setListingMarketStatusFn: func(ctx context.Context, id, requesterID, newStatus string) (*listing.Listing, error) {
+					return nil, store.ErrNotPublished
+				},
+			}
+			s := NewServer(st, &fakeAnalyzer{}, "mock", "")
+
+			req := withSession(httptest.NewRequest(http.MethodPost, "/api/listings/"+validUUID+"/"+action, nil), "tok")
+			rec := httptest.NewRecorder()
+			s.Routes().ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("status = %d, want 422, body=%s", rec.Code, rec.Body.String())
+			}
+			if got := decodeError(t, rec).Error.Code; got != "not_published" {
+				t.Errorf("code = %q, want not_published", got)
+			}
+		})
+	}
+}

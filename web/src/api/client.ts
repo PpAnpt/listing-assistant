@@ -31,6 +31,7 @@ const ERROR_MESSAGES: Record<ErrorCode, string> = {
   unauthorized: 'Please log in to continue.',
   invalid_price: 'Price must be a whole number between 1 and 10,000,000 baht.',
   not_confirmed: 'Confirm the listing before publishing it.',
+  not_published: 'Publish the listing with a price first.',
   internal: 'Something went wrong on the server. Please try again.',
   ai_bad_output: 'The AI returned a result we could not use. Please try again.',
   ai_unavailable: 'The AI service is unavailable. Please try again later.',

@@ -52,6 +52,18 @@ func ValidatePriceBaht(price int) bool {
 	return price >= MinPriceBaht && price <= MaxPriceBaht
 }
 
+// CanHide reports whether a listing in this market status may be hidden. A listing that was
+// never published has nothing to hide.
+func CanHide(marketStatus string) bool {
+	return marketStatus != MarketUnpublished
+}
+
+// CanShow reports whether a listing may be put (back) on the marketplace. It must have been
+// published before and have a price: only publish may take a listing out of unpublished.
+func CanShow(marketStatus string, priceBaht *int) bool {
+	return marketStatus != MarketUnpublished && priceBaht != nil
+}
+
 // Listing matches the "Data" section of docs/api.md
 type Listing struct {
 	ID          string  `json:"id"`

@@ -101,12 +101,12 @@
 ## ขายของ
 
 - `POST /api/drafts` ตอน login อยู่: listing ที่สร้างจะผูกกับ user คนนั้นทันที (ใครอื่นอ่านหรือแก้ไม่ได้) และรูปที่อัปโหลดจะถูกเก็บไว้ (ตอนไม่ login จะไม่เก็บรูปเหมือน v1 เดิมทุกอย่าง)
-- รูปที่เก็บ: ตัด EXIF/GPS ออกหมด, แก้ orientation ให้ตั้งตรง (เฉพาะ JPEG ที่มี EXIF orientation), แปลงเป็น JPEG เก็บเสมอไม่ว่าอัปโหลดมาเป็น format ไหน
+- รูปที่เก็บ: ตัด EXIF/GPS ออกหมด, แก้ orientation ให้ตั้งตรง (เฉพาะ JPEG ที่มี EXIF orientation), แปลงเป็น JPEG เก็บเสมอไม่ว่าอัปโหลดมาเป็น format ไหน รูปที่เกิน 64 ล้านพิกเซล (กว้าง × สูง) ได้ 400 `invalid_file` (รองรับกล้อง 50 MP)
 - `GET /api/listings/{id}` และ `GET /api/listings/{id}/photo`: ถ้า listing มี owner คนอื่นที่ไม่ใช่เจ้าของ (รวมถึงไม่ login) จะได้ 404 `not_found` เหมือน listing ไม่มีอยู่จริง (ไม่บอกว่ามีอยู่แต่ไม่ให้ดู)
 - `PUT /api/listings/{id}` (ยืนยันประกาศ): ถ้า listing มี owner คนอื่นที่ไม่ใช่เจ้าของยืนยันไม่ได้ ได้ 404 `not_found` เหมือนกัน
 - `POST /api/listings/{id}/publish`: ต้อง login, เป็นเจ้าของ, listing ต้อง `confirmed` แล้ว, `priceBaht` เป็นจำนวนเต็ม 1-10,000,000 → ตั้งราคาและเปลี่ยน `marketStatus` เป็น `published`
 - `PATCH /api/listings/{id}/price`: เปลี่ยนราคาทีหลังได้ (เจ้าของ, listing ต้อง confirmed, กฎราคาเหมือนกัน) ไม่เปลี่ยน `marketStatus`
-- `POST /api/listings/{id}/hide` / `/show`: สลับ `marketStatus` ระหว่าง `published` กับ `hidden` (เจ้าของ, listing ต้อง confirmed)
+- `POST /api/listings/{id}/hide` / `/show`: สลับ `marketStatus` ระหว่าง `published` กับ `hidden` (เจ้าของ, listing ต้อง confirmed) ใช้ได้เฉพาะ listing ที่เคย publish แล้ว: ถ้ายังเป็น `unpublished` (หรือ `/show` ตอนไม่มีราคา) ได้ 422 `not_published` การ `PATCH .../price` อย่างเดียวไม่นับว่า publish
 - `GET /api/me/listings`: "My listings" — คืนเฉพาะ listing ที่ confirmed แล้วและเป็นของผู้เรียก (ไม่รวม claims เพื่อให้ตอบเร็ว) ไม่ login = 401 `unauthorized`
 - title/description ของ listing ที่จะ publish มาจาก claim ที่ seller ตรวจแล้วเท่านั้น (ตามกฎ "ยืนยันประกาศ" เดิม) — publish ไม่ได้เปลี่ยน title/description เพิ่มเติม
 
@@ -121,7 +121,7 @@
 | 404 | `not_found` |
 | 409 | `already_confirmed` |
 | 413 | `file_too_large` |
-| 422 | `invalid_action`, `invalid_value`, `unresolved_claims` (ตรวจไม่ครบ), `missing_required`, `invalid_email`, `weak_password`, `email_taken`, `invalid_price`, `not_confirmed` |
+| 422 | `invalid_action`, `invalid_value`, `unresolved_claims` (ตรวจไม่ครบ), `missing_required`, `invalid_email`, `weak_password`, `email_taken`, `invalid_price`, `not_confirmed`, `not_published` |
 | 500 | `internal` |
 | 502 | `ai_bad_output` |
 | 503 | `ai_unavailable` |

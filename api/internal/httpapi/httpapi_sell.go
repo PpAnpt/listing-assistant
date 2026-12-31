@@ -154,6 +154,8 @@ func writeListingMutationError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "not_found", "listing not found")
 	case errors.Is(err, store.ErrNotConfirmed):
 		writeError(w, http.StatusUnprocessableEntity, "not_confirmed", "listing must be confirmed first")
+	case errors.Is(err, store.ErrNotPublished):
+		writeError(w, http.StatusUnprocessableEntity, "not_published", "listing must be published first")
 	default:
 		log.Printf("httpapi: listing mutation: %v", err)
 		writeError(w, http.StatusInternalServerError, "internal", "could not update listing")

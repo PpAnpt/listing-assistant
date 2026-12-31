@@ -114,6 +114,7 @@ export type ErrorCode =
   | 'unauthorized'
   | 'invalid_price'
   | 'not_confirmed'
+  | 'not_published'
   | 'internal'
   | 'ai_bad_output'
   | 'ai_unavailable'
