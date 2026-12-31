@@ -103,7 +103,7 @@
 
 - `POST /api/drafts` ตอน login อยู่: listing ที่สร้างจะผูกกับ user คนนั้นทันที (ใครอื่นอ่านหรือแก้ไม่ได้) และรูปที่อัปโหลดจะถูกเก็บไว้ (ตอนไม่ login จะไม่เก็บรูปเหมือน v1 เดิมทุกอย่าง)
 - รูปที่เก็บ: ตัด EXIF/GPS ออกหมด, แก้ orientation ให้ตั้งตรง (เฉพาะ JPEG ที่มี EXIF orientation), แปลงเป็น JPEG เก็บเสมอไม่ว่าอัปโหลดมาเป็น format ไหน รูปที่เกิน 64 ล้านพิกเซล (กว้าง × สูง) ได้ 400 `invalid_file` (รองรับกล้อง 50 MP)
-- `GET /api/listings/{id}` และ `GET /api/listings/{id}/photo`: เจ้าของดูได้เสมอ ส่วนคนอื่น (รวมถึงไม่ login) ดูได้ก็ต่อเมื่อ `marketStatus` เป็น `published` เท่านั้น — ถ้าไม่ใช่เจ้าของและยังไม่ publish (หรือ hidden อยู่) จะได้ 404 `not_found` เหมือน listing ไม่มีอยู่จริง (ไม่บอกว่ามีอยู่แต่ไม่ให้ดู)
+- `GET /api/listings/{id}` และ `GET /api/listings/{id}/photo`: เจ้าของดูได้เสมอ ส่วนคนอื่น (รวมถึงไม่ login) ดูได้ก็ต่อเมื่อ `marketStatus` เป็น `published` เท่านั้น — ถ้าไม่ใช่เจ้าของและยังไม่ publish (หรือ hidden อยู่) จะได้ 404 `not_found` เหมือน listing ไม่มีอยู่จริง (ไม่บอกว่ามีอยู่แต่ไม่ให้ดู) คนที่ไม่ใช่เจ้าของจะได้ `claims: []` เสมอ (claims มีข้อที่ผู้ขาย reject และ evidence ของ AI) เห็นได้แค่สิ่งที่ยืนยันแล้ว เช่น `title`, `description`, `priceBaht` ส่วน listing ที่ไม่มีเจ้าของ (สร้างตอนไม่ login) ยังได้ `claims` ครบเหมือนเดิม
 - `PUT /api/listings/{id}` (ยืนยันประกาศ): ถ้า listing มี owner คนอื่นที่ไม่ใช่เจ้าของยืนยันไม่ได้ ได้ 404 `not_found` เหมือนกัน
 - `POST /api/listings/{id}/publish`: ต้อง login, เป็นเจ้าของ, listing ต้อง `confirmed` แล้ว, `priceBaht` เป็นจำนวนเต็ม 1-10,000,000 → ตั้งราคาและเปลี่ยน `marketStatus` เป็น `published`
 - `PATCH /api/listings/{id}/price`: เปลี่ยนราคาทีหลังได้ (เจ้าของ, listing ต้อง confirmed, กฎราคาเหมือนกัน) ไม่เปลี่ยน `marketStatus`
@@ -115,12 +115,12 @@
 
 `GET /api/market?q=&category=&sort=&page=` — ค้นหาเฉพาะ listing ที่ `status=confirmed` และ `marketStatus=published` (ไม่รวม `hidden` หรือ `unpublished`)
 
-- `q`: คำค้น ตัดช่องว่างหัวท้าย ยาวไม่เกิน 100 ตัวอักษร (เกิน = 400 `invalid_request`) ค้นแบบไม่สนตัวพิมพ์เล็กใหญ่ในทั้ง title และ description ตัวอักษร `%` และ `_` ถูก escape ก่อนเสมอ (ไม่งั้นมันจะกลายเป็น wildcard ของ SQL `LIKE`) ไม่ส่ง `q` = ไม่กรองคำค้น
+- `q`: คำค้น ตัดช่องว่างหัวท้าย ยาวไม่เกิน 100 ตัวอักษร (เกิน = 400 `invalid_request`) ค้นแบบไม่สนตัวพิมพ์เล็กใหญ่ในทั้ง title และ description ตัวอักษร `%` และ `_` ถูก escape ก่อนเสมอ (ไม่งั้นมันจะกลายเป็น wildcard ของ SQL `LIKE`) ไม่ส่ง `q` = ไม่กรองคำค้น `q` และ `category` ที่มีอักขระ NUL หรือไม่ใช่ UTF-8 = 400 `invalid_request`
 - `category`: ตรงตัว (ไม่ส่ง = ไม่กรอง หมวดที่ไม่รู้จักแค่ทำให้ได้ 0 ผล ไม่ error)
 - `sort`: `newest` (ค่าเริ่มต้น เรียงตาม `confirmed_at` ใหม่สุดก่อน) หรือ `price` (ราคาน้อยไปมาก) ค่าอื่นเป็น 400 `invalid_request`
-- `page`: เริ่มที่ 1, หน้าละ 20 รายการ (`pageSize`) ไม่ใช่จำนวนเต็มบวก = 400 `invalid_request`
+- `page`: เริ่มที่ 1, หน้าละ 20 รายการ (`pageSize`) ไม่ใช่จำนวนเต็ม 1-1,000,000 = 400 `invalid_request`
 - query ทุกคิวรีใช้ parameterized query (`$1`, `$2`, ...) ทั้งหมด ไม่มีการต่อ string ค่าที่ผู้ใช้พิมพ์เข้าไปใน SQL ตรง ๆ; ส่วน `ORDER BY` เลือกจาก literal คงที่ 2 แบบในโค้ด Go เท่านั้น (ไม่ใช่เอาค่าจาก query string ไปต่อ SQL ตรง ๆ)
-- รายการที่ได้ไม่มี `claims` และไม่มีข้อมูลผู้ขายใด ๆ (ไม่ส่ง email แน่นอน — `Listing` ไม่เคยมีฟิลด์นี้อยู่แล้ว)
+- รายการที่ได้ไม่มี `claims` และไม่มีข้อมูลผู้ขายใด ๆ (ไม่ส่ง email แน่นอน — `Listing` ไม่เคยมีฟิลด์นี้อยู่แล้ว) ในรายการนี้ `aiMode` เป็น `""` และ `isOwner` เป็น false เสมอ
 - หน้ารายละเอียด: ใช้ `GET /api/listings/{id}` และ `GET /api/listings/{id}/photo` ตัวเดิม (เพราะ listing ที่ publish แล้วเปิดให้ใครก็ดูได้ตามกฎด้านบน)
 
 ## Errors

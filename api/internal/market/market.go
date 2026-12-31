@@ -13,6 +13,14 @@ const MaxKeywordLength = 100
 // PageSize is how many listings a market page holds
 const PageSize = 20
 
+// MaxPage is the highest page accepted, so that the row offset cannot overflow
+const MaxPage = 1_000_000
+
+// ValidText reports whether s can be sent to the database as text: valid UTF-8 without NUL
+func ValidText(s string) bool {
+	return utf8.ValidString(s) && !strings.ContainsRune(s, 0)
+}
+
 // Sort is a validated market sort order
 type Sort string
 
