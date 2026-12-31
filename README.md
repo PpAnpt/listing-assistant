@@ -93,7 +93,26 @@ npm run dev
 
 Open http://localhost:5173.
 
-### Mock or Gemini
+### Demo data
+
+Optional, for local testing. With the database and API running, from `web/` (same on Windows and Mac):
+
+```bash
+npm run seed
+```
+
+| Account | Listings |
+|---|---|
+| `many@example.com` | 25 published |
+| `few@example.com` | 3, one of them hidden |
+| `empty@example.com` | none |
+
+The password for all three is `demo-test-123`. Never use these accounts outside your own machine.
+
+The ports come from `DB_PORT` in `.env` and `VITE_API_TARGET` in `web/.env.local` (defaults 5433 and 8080). To override them, set `SEED_DB_PORT` and `SEED_API_PORT`.
+
+The command only connects to this machine, never calls Gemini (photos are generated placeholders), and can be run again without making duplicates. It does not delete listings or accounts, and it stops if one of these emails belongs to an account it did not create.
+
 
 `.env.example` sets `AI_MODE=mock`: no key is needed, and every photo gets the same sample phone.
 

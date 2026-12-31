@@ -10,7 +10,8 @@
     "test": "vitest run src",
     "preview": "vite preview",
     "e2e": "playwright test",
-    "screenshots": "node e2e/screenshots.ts"
+    "screenshots": "node e2e/screenshots.ts",
+    "seed": "node scripts/seed.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",
