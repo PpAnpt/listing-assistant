@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import type { AuthState } from '../lib/auth'
 import { VIEWS, type View } from '../lib/session'
 
 const NAMES: Record<View, string> = { upload: 'Upload', review: 'Review', copy: 'Copy' }
@@ -7,9 +8,12 @@ interface Props {
   view: View
   busy: boolean
   onSelect: (view: View) => void
+  auth: AuthState
+  onAccountClick: () => void
+  onLogout: () => void
 }
 
-export function Header({ view, busy, onSelect }: Props) {
+export function Header({ view, busy, onSelect, auth, onAccountClick, onLogout }: Props) {
   const current = VIEWS.indexOf(view)
   const ref = useRef<HTMLElement>(null)
 
@@ -42,6 +46,20 @@ export function Header({ view, busy, onSelect }: Props) {
           </li>
         ))}
       </ol>
+      <div className="account">
+        {auth.status === 'authenticated' && auth.user ? (
+          <>
+            <span className="muted hint">{auth.user.displayName}</span>
+            <button type="button" className="button secondary" onClick={onLogout}>
+              Log out
+            </button>
+          </>
+        ) : auth.status === 'anonymous' ? (
+          <button type="button" className="button secondary" onClick={onAccountClick}>
+            Log in
+          </button>
+        ) : null}
+      </div>
     </header>
   )
 }

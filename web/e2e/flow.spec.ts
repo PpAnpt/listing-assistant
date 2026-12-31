@@ -27,8 +27,10 @@ test('upload, review, confirm, copy and start again', async ({ page, request, co
 
   const sent: string[] = []
   page.on('request', (r) => {
+    const { pathname } = new URL(r.url())
     // Not "includes": the dev server also serves source files under /src/api/.
-    if (new URL(r.url()).pathname.startsWith('/api/')) sent.push(r.method())
+    // /api/auth/ is excluded: the app checks for a session on every load, unrelated to this flow.
+    if (pathname.startsWith('/api/') && !pathname.startsWith('/api/auth/')) sent.push(r.method())
   })
 
   await page.goto('/')

@@ -66,6 +66,12 @@ html {
   font-weight: 700;
 }
 
+.account {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .steps {
   display: flex;
   gap: 1rem;

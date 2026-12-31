@@ -11,8 +11,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"listing-assistant/api/internal/ai"
+	"listing-assistant/api/internal/auth"
 	"listing-assistant/api/internal/listing"
 	"listing-assistant/api/internal/rules"
 	"listing-assistant/api/internal/store"
@@ -26,6 +28,12 @@ type fakeStore struct {
 	createFn  func(ctx context.Context, category, aiMode string, modelName *string, latencyMs *int, claims []rules.Claim) (*listing.Listing, error)
 	getFn     func(ctx context.Context, id string) (*listing.Listing, error)
 	confirmFn func(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction) (string, string, error)
+
+	createUserFn    func(ctx context.Context, email, passwordHash, displayName, role string) (*auth.User, error)
+	verifyLoginFn   func(ctx context.Context, email, password string) (*auth.User, error)
+	createSessionFn func(ctx context.Context, userID string) (string, time.Time, error)
+	getSessionFn    func(ctx context.Context, token string) (*auth.User, error)
+	deleteSessionFn func(ctx context.Context, token string) error
 }
 
 func (f *fakeStore) Ping(ctx context.Context) error { return f.pingErr }
@@ -40,6 +48,26 @@ func (f *fakeStore) GetListing(ctx context.Context, id string) (*listing.Listing
 
 func (f *fakeStore) ConfirmListing(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction) (string, string, error) {
 	return f.confirmFn(ctx, id, secondsSpent, actions)
+}
+
+func (f *fakeStore) CreateUser(ctx context.Context, email, passwordHash, displayName, role string) (*auth.User, error) {
+	return f.createUserFn(ctx, email, passwordHash, displayName, role)
+}
+
+func (f *fakeStore) VerifyLogin(ctx context.Context, email, password string) (*auth.User, error) {
+	return f.verifyLoginFn(ctx, email, password)
+}
+
+func (f *fakeStore) CreateSession(ctx context.Context, userID string) (string, time.Time, error) {
+	return f.createSessionFn(ctx, userID)
+}
+
+func (f *fakeStore) GetSessionUser(ctx context.Context, token string) (*auth.User, error) {
+	return f.getSessionFn(ctx, token)
+}
+
+func (f *fakeStore) DeleteSession(ctx context.Context, token string) error {
+	return f.deleteSessionFn(ctx, token)
 }
 
 type fakeAnalyzer struct {

@@ -14,6 +14,10 @@
 | GET | `/api/listings/{id}` | - | 200 `Listing` |
 | PUT | `/api/listings/{id}` | ดู "ยืนยันประกาศ" | 200 `{id, status, title, description}` |
 | GET | `/healthz` | - | 200 `{status, db, aiMode}` |
+| POST | `/api/auth/register` | `{email, password, displayName}` | 201 `User` + ตั้ง cookie `session` |
+| POST | `/api/auth/login` | `{email, password}` | 200 `User` + ตั้ง cookie `session` |
+| POST | `/api/auth/logout` | - | 200 `{}` + ล้าง cookie `session` |
+| GET | `/api/auth/me` | - (ใช้ cookie `session`) | 200 `User` หรือ 401 |
 
 `/healthz`: `status` เป็น `ok`/`degraded`, `db` เป็น `ok`/`error`, `aiMode` เป็น `mock`/`gemini` และตอบ 200 แม้ db ล่ม
 
@@ -22,6 +26,12 @@
 `Listing`: `{id, status, category, aiMode, title, description, claims[]}`
 
 `Claim`: `{id, field, value, source, evidence, finalValue, reviewStatus}`
+
+`User`: `{id, email, displayName, role}` (ไม่มี password ติดมาด้วย)
+
+| ชื่อ | ค่าที่เป็นได้ |
+|---|---|
+| `role` | `user`, `admin` |
 
 - `value`, `evidence`, `finalValue` เป็น string หรือ null
 - `title`, `description` เป็น `""` ขณะ `reviewing`
@@ -69,6 +79,15 @@
 | `accessory` | Included accessory | `completeness` | Completeness |
 | `size` | Size | | |
 
+## บัญชีผู้ใช้
+
+- `register`: `email` ต้องเป็นที่อยู่อีเมลล้วน ๆ (ไม่มีชื่อแสดงผล เช่น `Name <a@b.com>` ใช้ไม่ได้) ตัด lowercase ก่อนเก็บ, `password` อย่างน้อย 8 ตัวอักษร และไม่เกิน 72 ไบต์แบบ UTF-8 (ตัวอักษรหลายไบต์ เช่น ภาษาไทย นับเป็นไบต์ ไม่ใช่ตัวอักษร เพราะ bcrypt จำกัดที่ไบต์), `displayName` ตัดช่องว่างหัวท้ายแล้วยาว 1-80 ตัวอักษร
+- อีเมลซ้ำ = 422 `email_taken`
+- สมัครสำเร็จ = login ให้อัตโนมัติ (ตั้ง cookie `session` ให้เลย)
+- `role` เริ่มต้นเป็น `user` เสมอ ยกเว้นอีเมลอยู่ใน environment variable `ADMIN_EMAILS` (คั่นด้วย comma) จะได้ `admin` ตอนสมัคร — ยังไม่มีหน้าจัดการ promote ภายหลัง
+- `session`: httpOnly cookie, อายุ 7 วัน, เก็บ token ไว้ในตาราง `sessions`
+- `login` ผิด (อีเมลไม่มีในระบบ หรือรหัสผ่านผิด) ตอบ 401 `invalid_credentials` เหมือนกันทั้งสองกรณี (ไม่บอกว่าอีเมลมีจริงไหม)
+
 ## Errors
 
 รูปแบบ: `{"error": {"code": "", "message": ""}}`
@@ -76,10 +95,11 @@
 | HTTP | `code` |
 |---|---|
 | 400 | `invalid_file`, `invalid_request` |
+| 401 | `unauthorized`, `invalid_credentials` |
 | 404 | `not_found` |
 | 409 | `already_confirmed` |
 | 413 | `file_too_large` |
-| 422 | `invalid_action`, `invalid_value`, `unresolved_claims` (ตรวจไม่ครบ), `missing_required` |
+| 422 | `invalid_action`, `invalid_value`, `unresolved_claims` (ตรวจไม่ครบ), `missing_required`, `invalid_email`, `weak_password`, `email_taken` |
 | 500 | `internal` |
 | 502 | `ai_bad_output` |
 | 503 | `ai_unavailable` |
@@ -112,3 +132,5 @@ AI ตอบ `source` ได้แค่ `visible` หรือ `inferred`
 
 - `listings`: `id`, `status`, `ai_category`, `ai_mode`, `model_name`, `prompt_version`, `latency_ms`, `final_title`, `final_description`, `seconds_spent`, `fields_edited`, `created_at`, `confirmed_at`
 - `claims`: `id`, `listing_id`, `position`, `field`, `value`, `source`, `evidence`, `final_value`, `review_status`
+- `users`: `id`, `email` (unique), `password_hash`, `display_name`, `role`, `created_at`
+- `sessions`: `token` (primary key), `user_id`, `created_at`, `expires_at`
