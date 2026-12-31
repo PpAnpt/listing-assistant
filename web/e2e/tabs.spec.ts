@@ -87,6 +87,65 @@ test('keeps a draft across tabs and shows a published item without reloading', a
   expect(await page.evaluate(() => 'notReloaded' in window)).toBe(true)
 })
 
+async function register(page: Page, name: string) {
+  await tab(page, 'Profile').click()
+  await page.getByRole('button', { name: 'Register' }).click()
+  await page.getByLabel('Email').fill(`leaving-${Date.now()}@example.com`)
+  await page.getByLabel('Display name').fill(name)
+  await page.getByLabel('Password').fill('e2e-test-123')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(heading(page, name)).toBeVisible()
+}
+
+async function expectEmptySellTab(page: Page) {
+  await tab(page, 'Sell').click()
+  await expect(page.getByText('No photo selected')).toBeVisible()
+  await expect(page.getByRole('img', { name: 'Preview of the selected photo' })).toHaveCount(0)
+  await expect(page.getByText(TITLE)).toHaveCount(0)
+}
+
+test('logging out clears the Sell tab', async ({ page }) => {
+  await page.goto('/')
+  await register(page, 'Leaving Seller')
+  await tab(page, 'Sell').click()
+  await page.getByLabel('Choose a photo').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: testPhoto() })
+  await page.getByRole('button', { name: 'Analyze photo' }).click()
+  await expect(heading(page, 'Review the details')).toBeVisible()
+  for (const claim of await page.locator('.claim').all()) {
+    const hasValue = await claim.getByRole('button', { name: 'Accept' }).count()
+    await claim.getByRole('button', { name: hasValue ? 'Accept' : 'Skip' }).click()
+  }
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  await expect(page.getByText(TITLE).first()).toBeVisible()
+
+  await page.getByRole('button', { name: 'Log out' }).click()
+  await expect(page.getByRole('banner').getByRole('button', { name: 'Log in' })).toBeVisible()
+  await expectEmptySellTab(page)
+})
+
+test('a photo still being analyzed at log out does not come back', async ({ page }) => {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/drafts', async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.goto('/')
+  await register(page, 'Hasty Seller')
+  await tab(page, 'Sell').click()
+  await page.getByLabel('Choose a photo').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: testPhoto() })
+  await page.getByRole('button', { name: 'Analyze photo' }).click()
+  await expect(page.getByRole('button', { name: 'Analyzing photo…' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Log out' }).click()
+  await expect(page.getByRole('banner').getByRole('button', { name: 'Log in' })).toBeVisible()
+  const answered = page.waitForResponse('**/api/drafts')
+  release()
+  await (await answered).finished()
+  await expectEmptySellTab(page)
+  await expect(heading(page, 'Review the details')).toHaveCount(0)
+})
+
 test('the header fits a narrow phone', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 700 })
   await page.goto('/')

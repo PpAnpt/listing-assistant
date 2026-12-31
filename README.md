@@ -12,13 +12,23 @@ A seller wants a quick title and description. An AI can draft them from a photo,
 
 The title and description are built only from what the seller accepted, edited or added.
 
+## What is in v2
+
+v1 turned one photo into a checked title and description. v2 builds a small secondhand marketplace on top of it:
+
+- **Accounts:** register, log in and log out.
+- **Selling:** publish a confirmed listing with a price in Thai baht, change the price, hide it or show it again. The photo is stored.
+- **Marketplace:** anyone can search by keyword, filter by category, sort by newest or price, and open a listing.
+
+There is no buying or reserving, and no admin page yet.
+
 ## How it works
 
 The app opens on the **Marketplace**. The header has three tabs:
 
 - **Marketplace:** search, filter and sort published listings. No account needed.
-- **Sell:** the steps below. Switching tabs keeps an unfinished listing; reloading the page does not.
-- **Profile:** your display name and all your listings, including hidden and unpublished ones, with price and visibility controls. It asks you to log in first.
+- **Sell:** the steps below. Switching tabs keeps an unfinished listing; reloading the page or logging out clears it.
+- **Profile:** your display name and your confirmed listings, including hidden and unpublished ones, with price and visibility controls. Unfinished drafts are not shown. It asks you to log in first.
 
 Anyone can use **Sell** without an account. To publish, **log in before uploading the photo**: a listing created while logged out cannot be published later.
 
@@ -27,6 +37,8 @@ In the Sell tab:
 1. **Upload** one photo (JPEG, PNG or WebP, up to 5 MB).
 2. **Review** each claim, then confirm.
 3. **Copy** the title and the description.
+
+These screenshots are from v1, before accounts, the marketplace and the header tabs.
 
 ![Upload: a photo of a phone is selected](docs/images/1-upload.png)
 
@@ -123,6 +135,7 @@ The ports come from `DB_PORT` in `.env` and `VITE_API_TARGET` in `web/.env.local
 
 The command only connects to this machine, never calls Gemini (photos are generated placeholders), and can be run again without making duplicates. It does not delete listings or accounts, and it stops if one of these emails belongs to an account it did not create.
 
+### Mock or Gemini
 
 `.env.example` sets `AI_MODE=mock`: no key is needed, and every photo gets the same sample phone.
 
@@ -162,7 +175,17 @@ docker run --rm -v "${PWD}:/src" -w /src/api golang:1.27 go test ./...
 
 On Mac/Linux, use `"$PWD:/src"`.
 
-The database tests are skipped unless `TEST_DATABASE_URL` is set. Use a throwaway database, for example by adding `--add-host=host.docker.internal:host-gateway -e "TEST_DATABASE_URL=postgres://..."` to the command above.
+### Database tests
+
+The database tests are skipped unless `TEST_DATABASE_URL` is set. They write to that database, so give them their own. From the repository root, with `docker compose up -d --wait` done (PowerShell; on Mac/Linux use `"$PWD:/src"`):
+
+```powershell
+docker compose exec db createdb -U app listing_test
+docker run --rm --add-host=host.docker.internal:host-gateway -v "${PWD}:/src" -w /src/api -e "TEST_DATABASE_URL=postgres://app:app@host.docker.internal:5433/listing_test?sslmode=disable" golang:1.27 go test -count=1 ./...
+docker compose exec db dropdb -U app listing_test
+```
+
+If you changed `DB_PORT`, use that port instead of 5433.
 
 Web tests, build and lint:
 
@@ -182,7 +205,7 @@ docker run --rm -v "${PWD}/web:/src:ro" node:24-alpine sh -c 'mkdir /tmp/web && 
 
 ### End-to-end test
 
-The Playwright tests cover upload, review, confirm, copy and "List another item", and moving between the tabs: the login page, keeping a draft, publishing, and the header on a narrow phone. It starts its own database, mock API and web server on ports 5440, 8090 and 5190, and removes them afterwards, so it never calls Gemini. It needs Docker.
+The Playwright tests cover upload, review, confirm, copy and "List another item", and moving between the tabs: the login page, keeping a draft, publishing, logging out, and the header on a narrow phone. They start its own database, mock API and web server on ports 5440, 8090 and 5190, and remove them afterwards, so they never call Gemini. They need Docker.
 
 ```bash
 cd web
@@ -195,28 +218,44 @@ It uses the installed Microsoft Edge. To use another Chromium-based browser, set
 E2E_CHANNEL=chrome npm run e2e
 ```
 
-The screenshots above come from `npm run screenshots -- <path to a photo>`, run against a web app whose API is in Gemini mode. It sends the photo to Gemini.
+The v1 screenshots above were made with `npm run screenshots -- <path to a photo>`, run against a web app whose API is in Gemini mode. It sends the photo to Gemini.
 
 ## Limitations
 
 - Runs locally only. Not deployed, and there is no CI.
-- No payment or price suggestion.
-- One photo per listing. For an anonymous (logged-out) draft, the photo is not stored, same as before. For a listing created while logged in, the photo is stored (stripped of EXIF/GPS, orientation corrected, re-encoded as JPEG) so it can be shown once published.
-- Selling (setting a price and publishing) requires an account; see [docs/api.md](docs/api.md) for the ownership and publish rules.
-- The public marketplace (`GET /api/market`, no login needed) only lists published, not-hidden listings: keyword search over title/description, a category filter, newest/price sort, 20 per page.
+- No buying, reserving or "sold" status, no payment, and no price suggestion.
+- Buyers cannot contact a seller, and the marketplace shows nothing about who is selling.
+- No admin page or reporting yet. An email listed in `ADMIN_EMAILS` (in `.env`) gets the `admin` role when it registers, but nothing uses the role so far. Emails are not verified.
+- A confirmed listing's text cannot be edited, and a listing cannot be deleted. You can change the price or hide it.
+- No password reset or login rate limit, and the session cookie is not marked `Secure`. Do not expose the app to the internet as it is.
+- One photo per listing, up to 5 MB and 64 million pixels. A logged-out draft's photo is not stored. A logged-in one is stored in PostgreSQL, re-encoded as JPEG with EXIF/GPS removed.
+- A listing created while logged out cannot be published, and anyone who has its ID can read it.
+- Reloading the page or using the browser's Back button loses the listing in the Sell tab. Profile lists confirmed listings but cannot reopen their copy page, and unfinished drafts cannot be reopened.
 - The AI can be wrong, and results differ between runs. The review step is the safeguard.
 - The banned-phrase check is a plain text match on AI values. It does not check the evidence text or what the seller types, and it also drops honest wording such as "genuine leather".
-- Reloading the page or using the browser's Back button loses the listing on screen. There is no page to reopen saved listings.
 - Copy buttons need `localhost` or HTTPS.
 - The app is in English only.
-- The web unit tests cover logic, not components; the end-to-end tests cover the main paths. The database layer has no unit tests.
+- The web unit tests cover logic, not components; the end-to-end tests cover the main paths. The database tests cover only the hide/show rule.
 
-## Who did what
+## Who did what, and how AI was used
 
-Based on the Git history and pull requests:
+Based on the Git history and pull requests up to #34.
 
-- **[asamapornch](https://github.com/asamapornch):** the backend: database, API endpoints, Gemini integration and guardrail rules (#14–#18).
-- **[PpAnpt](https://github.com/PpAnpt):** project setup and API contract (#12, #13), the web app, the database port setting, and fixes to the AI output (#19–#23).
-- **Reviews on GitHub:** PpAnpt reviewed #14–#18, and asamapornch reviewed #12.
+**v1**
 
-Claude Code was used to help write the code; people set the tasks, tested the results and decided what to merge.
+- **asamapornch:** the backend: database, API endpoints, Gemini integration and guardrail rules (#14–#18), and bringing the stacked work into `main` (#27).
+- **PpAnpt:** project setup and API contract (#12, #13), the web app, the database port setting and fixes to the AI output (#19–#23), the README, end-to-end test and screenshots (#24, #26).
+- #12, #14–#24 and #26 were approved on GitHub by the other person. #13 and #27 have no GitHub review.
+
+**v2**
+
+- **asamapornch:** accounts (#29), selling with photo and price (#31), marketplace search and detail page (#33).
+- **PpAnpt:** sign-in panel layout and demo data command (#33), header tabs and profile grid (#34), and the fixes requested in review on #31 and #33.
+- #29, #31 and #33 were reviewed by Claude Code from PpAnpt's account. Claude Code also wrote the review fixes, so those had no independent review. #34 has only a Claude Code review, posted from its author's account.
+
+**AI use**
+
+- AI tools wrote much of the code, tests and documentation. Up to #34, 45 of the 46 non-merge commits carry a Claude co-author line. The line shows that Claude helped, not how much.
+- People set the scope and priorities and decided what to merge.
+- PpAnpt ran the test suites and tried the main flows in a browser.
+- Separately, the app itself uses the Gemini API to draft claims from a photo.

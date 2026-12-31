@@ -92,7 +92,7 @@
 
 ## บัญชีผู้ใช้
 
-- `register`: `email` ต้องเป็นที่อยู่อีเมลล้วน ๆ (ไม่มีชื่อแสดงผล เช่น `Name <a@b.com>` ใช้ไม่ได้) ตัด lowercase ก่อนเก็บ, `password` อย่างน้อย 8 ตัวอักษร และไม่เกิน 72 ไบต์แบบ UTF-8 (ตัวอักษรหลายไบต์ เช่น ภาษาไทย นับเป็นไบต์ ไม่ใช่ตัวอักษร เพราะ bcrypt จำกัดที่ไบต์), `displayName` ตัดช่องว่างหัวท้ายแล้วยาว 1-80 ตัวอักษร
+- `register`: `email` ต้องเป็นที่อยู่อีเมลล้วน ๆ (ไม่มีชื่อแสดงผล เช่น `Name <a@b.com>` ใช้ไม่ได้) ตัด lowercase ก่อนเก็บ, `password` อย่างน้อย 8 ตัวอักษร และไม่เกิน 72 ไบต์แบบ UTF-8 (ตัวอักษรหลายไบต์ เช่น ภาษาไทย นับเป็นไบต์ ไม่ใช่ตัวอักษร เพราะ bcrypt จำกัดที่ไบต์), `displayName` ตัดช่องว่างหัวท้ายแล้วยาว 1-80 ตัวอักษร (ว่างหรือยาวเกิน = 422 `invalid_request`)
 - อีเมลซ้ำ = 422 `email_taken`
 - สมัครสำเร็จ = login ให้อัตโนมัติ (ตั้ง cookie `session` ให้เลย)
 - `role` เริ่มต้นเป็น `user` เสมอ ยกเว้นอีเมลอยู่ใน environment variable `ADMIN_EMAILS` (คั่นด้วย comma) จะได้ `admin` ตอนสมัคร — ยังไม่มีหน้าจัดการ promote ภายหลัง
@@ -134,7 +134,7 @@
 | 404 | `not_found` |
 | 409 | `already_confirmed` |
 | 413 | `file_too_large` |
-| 422 | `invalid_action`, `invalid_value`, `unresolved_claims` (ตรวจไม่ครบ), `missing_required`, `invalid_email`, `weak_password`, `email_taken`, `invalid_price`, `not_confirmed`, `not_published` |
+| 422 | `invalid_action`, `invalid_value`, `unresolved_claims` (ตรวจไม่ครบ), `missing_required`, `invalid_email`, `weak_password`, `email_taken`, `invalid_price`, `not_confirmed`, `not_published`, `invalid_request` (`displayName` ไม่ถูกต้อง) |
 | 500 | `internal` |
 | 502 | `ai_bad_output` |
 | 503 | `ai_unavailable` |
