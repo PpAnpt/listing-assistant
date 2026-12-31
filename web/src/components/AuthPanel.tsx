@@ -40,7 +40,7 @@ export function AuthPanel({ onSuccess, onCancel }: Props) {
   return (
     <div className="upload">
       <h1>{mode === 'login' ? 'Log in' : 'Create an account'}</h1>
-      <form className="card upload-card" onSubmit={handleSubmit}>
+      <form className="card upload-card auth-card" onSubmit={handleSubmit}>
         <div className="field">
           <label htmlFor="auth-email">Email</label>
           <input
@@ -82,12 +82,15 @@ export function AuthPanel({ onSuccess, onCancel }: Props) {
           />
         </div>
         {error && <p role="alert">{error}</p>}
-        <button type="submit" className="button primary" disabled={busy}>
+        <button type="submit" className="button primary auth-submit" disabled={busy}>
           {busy ? 'Please wait…' : mode === 'login' ? 'Log in' : 'Create account'}
         </button>
-        <button type="button" className="button secondary" onClick={toggleMode} disabled={busy}>
-          {mode === 'login' ? 'Need an account? Register' : 'Already have an account? Log in'}
-        </button>
+        <p>
+          {mode === 'login' ? 'Need an account?' : 'Already have an account?'}{' '}
+          <button type="button" className="link-button" onClick={toggleMode} disabled={busy}>
+            {mode === 'login' ? 'Register' : 'Log in'}
+          </button>
+        </p>
         <button type="button" className="button secondary" onClick={onCancel} disabled={busy}>
           Cancel
         </button>
