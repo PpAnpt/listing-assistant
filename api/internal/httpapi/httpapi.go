@@ -179,7 +179,11 @@ func (s *Server) handleCreateDraft(w http.ResponseWriter, r *http.Request) {
 		processed, err := photo.Process(data, mimeType)
 		if err != nil {
 			log.Printf("httpapi: process photo: %v", err)
-			writeError(w, http.StatusBadRequest, "invalid_file", "could not process image")
+			message := "could not process image"
+			if errors.Is(err, photo.ErrTooLarge) {
+				message = "image dimensions are too large"
+			}
+			writeError(w, http.StatusBadRequest, "invalid_file", message)
 			return
 		}
 		in.OwnerID = &user.ID
