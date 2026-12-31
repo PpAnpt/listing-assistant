@@ -1,11 +1,12 @@
 import { useEffect, useReducer, useState } from 'react'
 import { logout, me } from './api/client'
 import { AuthPanel } from './components/AuthPanel'
-import { Header } from './components/Header'
+import { Header, type Tab } from './components/Header'
 import { MarketPage } from './components/MarketPage'
-import { MyListingsPage } from './components/MyListingsPage'
+import { ProfilePage } from './components/ProfilePage'
 import { ResultPage } from './components/ResultPage'
 import { ReviewPage } from './components/ReviewPage'
+import { Steps } from './components/Steps'
 import { UploadForm } from './components/UploadForm'
 import { initialAuthState, type AuthState } from './lib/auth'
 import { hasDraftForPhoto, initialSession, sessionReducer } from './lib/session'
@@ -15,9 +16,11 @@ export default function App() {
   const { view, file, draft, result, busy } = session
 
   const [auth, setAuth] = useState<AuthState>(initialAuthState)
-  const [showAuthPanel, setShowAuthPanel] = useState(false)
-  const [showMyListings, setShowMyListings] = useState(false)
-  const [showMarket, setShowMarket] = useState(false)
+  const [tab, setTab] = useState<Tab>('market')
+  /** The login panel opened from the header, on top of the current tab. */
+  const [showLogin, setShowLogin] = useState(false)
+  /** Changing it starts the marketplace again from the list. */
+  const [marketVisit, setMarketVisit] = useState(0)
 
   // Checks for an existing session once, on load.
   useEffect(() => {
@@ -37,55 +40,75 @@ export default function App() {
   async function handleLogout() {
     await logout()
     setAuth({ status: 'anonymous', user: null })
-    setShowMyListings(false)
+  }
+
+  function selectTab(next: Tab) {
+    setShowLogin(false)
+    setTab(next)
+    if (next === 'market') setMarketVisit((n) => n + 1)
   }
 
   // Each page starts at the top, even after scrolling down a long review.
   useEffect(() => {
     window.scrollTo(0, 0)
-  }, [view, showAuthPanel, showMyListings, showMarket])
+  }, [view, tab, showLogin])
+
+  const needsLogin = showLogin || (tab === 'profile' && auth.status === 'anonymous')
+  const selling = tab === 'sell' && !showLogin
 
   return (
     <>
       <Header
-        view={view}
-        busy={busy}
-        onSelect={(target) => dispatch({ type: 'goTo', view: target })}
+        current={showLogin ? null : tab}
+        onSelect={selectTab}
         auth={auth}
-        onAccountClick={() => setShowAuthPanel(true)}
+        onLogin={() => setShowLogin(true)}
         onLogout={handleLogout}
-        onMyListingsClick={() => setShowMyListings(true)}
-        onMarketClick={() => setShowMarket(true)}
       />
       <main>
-        {showAuthPanel ? (
+        {needsLogin ? (
           <AuthPanel
             onSuccess={(user) => {
               setAuth({ status: 'authenticated', user })
-              setShowAuthPanel(false)
+              setShowLogin(false)
             }}
-            onCancel={() => setShowAuthPanel(false)}
+            // Profile has nothing to show logged out, so cancelling there goes to the marketplace.
+            onCancel={() => (showLogin && tab !== 'profile' ? setShowLogin(false) : selectTab('market'))}
           />
-        ) : showMyListings ? (
-          <MyListingsPage onClose={() => setShowMyListings(false)} />
-        ) : showMarket ? (
-          <MarketPage onClose={() => setShowMarket(false)} />
-        ) : view === 'copy' && result ? (
-          <ResultPage
-            result={result}
-            onBack={() => dispatch({ type: 'goTo', view: 'review' })}
-            onRestart={() => dispatch({ type: 'restart' })}
-          />
-        ) : view === 'review' && draft ? (
-          <ReviewPage session={session} draft={draft} dispatch={dispatch} />
-        ) : (
-          <UploadForm
-            file={file}
-            analyzed={hasDraftForPhoto(session)}
-            busy={busy}
-            dispatch={dispatch}
-          />
-        )}
+        ) : tab === 'market' ? (
+          <MarketPage key={marketVisit} />
+        ) : tab === 'profile' ? (
+          auth.user ? (
+            <ProfilePage key={auth.user.id} displayName={auth.user.displayName} />
+          ) : (
+            <p className="muted upload">Loading…</p>
+          )
+        ) : null}
+
+        {/* Hidden rather than removed, so another tab does not lose a draft, an error message
+            or a typed price. */}
+        <div hidden={!selling}>
+          <Steps view={view} busy={busy} onSelect={(target) => dispatch({ type: 'goTo', view: target })} />
+          {view === 'copy' && result ? (
+            <ResultPage
+              result={result}
+              active={selling}
+              userId={auth.user?.id}
+              onBack={() => dispatch({ type: 'goTo', view: 'review' })}
+              onRestart={() => dispatch({ type: 'restart' })}
+            />
+          ) : view === 'review' && draft ? (
+            <ReviewPage session={session} draft={draft} dispatch={dispatch} />
+          ) : (
+            <UploadForm
+              file={file}
+              analyzed={hasDraftForPhoto(session)}
+              busy={busy}
+              loggedOut={auth.status === 'anonymous'}
+              dispatch={dispatch}
+            />
+          )}
+        </div>
       </main>
     </>
   )

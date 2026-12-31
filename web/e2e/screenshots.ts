@@ -18,6 +18,7 @@ try {
   // Reduced motion turns the transitions off, so no screenshot catches one halfway.
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' })
   await page.goto(url)
+  await page.getByRole('button', { name: 'Sell', exact: true }).click()
   await page.getByLabel('Choose a photo').setInputFiles(resolve(photo))
   await page.getByRole('img').waitFor()
   await page.evaluate(() => document.fonts.ready)

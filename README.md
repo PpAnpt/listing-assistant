@@ -14,6 +14,16 @@ The title and description are built only from what the seller accepted, edited o
 
 ## How it works
 
+The app opens on the **Marketplace**. The header has three tabs:
+
+- **Marketplace:** search, filter and sort published listings. No account needed.
+- **Sell:** the steps below. Switching tabs keeps an unfinished listing; reloading the page does not.
+- **Profile:** your display name and all your listings, including hidden and unpublished ones, with price and visibility controls. It asks you to log in first.
+
+Anyone can use **Sell** without an account. To publish, **log in before uploading the photo**: a listing created while logged out cannot be published later.
+
+In the Sell tab:
+
 1. **Upload** one photo (JPEG, PNG or WebP, up to 5 MB).
 2. **Review** each claim, then confirm.
 3. **Copy** the title and the description.
@@ -170,7 +180,7 @@ docker run --rm -v "${PWD}/web:/src:ro" node:24-alpine sh -c 'mkdir /tmp/web && 
 
 ### End-to-end test
 
-One Playwright test covers upload, review, confirm, copy and "List another item". It starts its own database, mock API and web server on ports 5440, 8090 and 5190, and removes them afterwards, so it never calls Gemini. It needs Docker.
+The Playwright tests cover upload, review, confirm, copy and "List another item", and moving between the tabs: the login page, keeping a draft, publishing, and the header on a narrow phone. It starts its own database, mock API and web server on ports 5440, 8090 and 5190, and removes them afterwards, so it never calls Gemini. It needs Docker.
 
 ```bash
 cd web
@@ -197,7 +207,7 @@ The screenshots above come from `npm run screenshots -- <path to a photo>`, run 
 - Reloading the page or using the browser's Back button loses the listing on screen. There is no page to reopen saved listings.
 - Copy buttons need `localhost` or HTTPS.
 - The app is in English only.
-- The web unit tests cover logic, not components; one end-to-end test covers the main path. The database layer has no unit tests.
+- The web unit tests cover logic, not components; the end-to-end tests cover the main paths. The database layer has no unit tests.
 
 ## Who did what
 

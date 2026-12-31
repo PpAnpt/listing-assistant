@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { ApiError, hideListing, listingPhotoUrl, publishListing, setListingPrice, showListing } from '../api/client'
 import type { Listing } from '../api/types'
 import { formatBaht } from '../lib/format'
@@ -11,11 +11,13 @@ interface Props {
 }
 
 /** The price-and-publish controls for a listing the current user owns. Used both right after
- * confirming a listing and, in compact form, on the "My listings" page. */
+ * confirming a listing and, in compact form, on the Profile page. */
 export function SellPanel({ listing, onUpdate, compact = false }: Props) {
   const [price, setPrice] = useState(listing.priceBaht !== null ? String(listing.priceBaht) : '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The same listing can be on the hidden Sell tab and on Profile at once.
+  const priceId = useId()
 
   async function run(action: () => Promise<Listing>) {
     setBusy(true)
@@ -44,11 +46,11 @@ export function SellPanel({ listing, onUpdate, compact = false }: Props) {
     return (
       <div className="my-card-controls">
         <form className="my-card-price" onSubmit={handlePriceSubmit}>
-          <label htmlFor={`price-${listing.id}`} className="visually-hidden">
+          <label htmlFor={priceId} className="visually-hidden">
             Price (THB)
           </label>
           <input
-            id={`price-${listing.id}`}
+            id={priceId}
             type="number"
             inputMode="numeric"
             placeholder="THB"
@@ -84,9 +86,9 @@ export function SellPanel({ listing, onUpdate, compact = false }: Props) {
       <h2>Sell this item</h2>
       {listing.hasPhoto && <img src={listingPhotoUrl(listing.id)} alt="" className="sell-photo" />}
       <form className="field" onSubmit={handlePriceSubmit}>
-        <label htmlFor={`price-${listing.id}`}>Price (THB)</label>
+        <label htmlFor={priceId}>Price (THB)</label>
         <input
-          id={`price-${listing.id}`}
+          id={priceId}
           type="number"
           inputMode="numeric"
           min={1}

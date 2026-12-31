@@ -1,34 +1,27 @@
 import { useEffect, useRef } from 'react'
 import type { AuthState } from '../lib/auth'
-import { VIEWS, type View } from '../lib/session'
 
-const NAMES: Record<View, string> = { upload: 'Upload', review: 'Review', copy: 'Copy' }
+export type Tab = 'market' | 'sell' | 'profile'
+
+const TABS: { tab: Tab; label: string }[] = [
+  { tab: 'market', label: 'Marketplace' },
+  { tab: 'sell', label: 'Sell' },
+  { tab: 'profile', label: 'Profile' },
+]
 
 interface Props {
-  view: View
-  busy: boolean
-  onSelect: (view: View) => void
+  /** Null while the login panel opened from "Log in" is showing. */
+  current: Tab | null
+  onSelect: (tab: Tab) => void
   auth: AuthState
-  onAccountClick: () => void
+  onLogin: () => void
   onLogout: () => void
-  onMyListingsClick: () => void
-  onMarketClick: () => void
 }
 
-export function Header({
-  view,
-  busy,
-  onSelect,
-  auth,
-  onAccountClick,
-  onLogout,
-  onMyListingsClick,
-  onMarketClick,
-}: Props) {
-  const current = VIEWS.indexOf(view)
+export function Header({ current, onSelect, auth, onLogin, onLogout }: Props) {
   const ref = useRef<HTMLElement>(null)
 
-  // The header wraps onto two lines on narrow screens, so CSS gets its real height.
+  // The header is two lines on narrow screens, so CSS gets its real height.
   useEffect(() => {
     const header = ref.current
     if (!header) return
@@ -42,37 +35,26 @@ export function Header({
   return (
     <header className="header" ref={ref}>
       <span className="brand">Listing Assistant</span>
-      <ol className="steps">
-        {VIEWS.map((step, index) => (
-          <li key={step}>
-            {/* Only steps that are behind the current one can be opened. */}
-            <button
-              type="button"
-              aria-current={index === current ? 'step' : undefined}
-              disabled={busy || index >= current}
-              onClick={() => onSelect(step)}
-            >
-              <span className="step-number">{index + 1}</span> {NAMES[step]}
-            </button>
-          </li>
+      <nav className="tabs" aria-label="Main">
+        {TABS.map(({ tab, label }) => (
+          <button
+            key={tab}
+            type="button"
+            className="tab"
+            aria-current={tab === current ? 'page' : undefined}
+            onClick={() => onSelect(tab)}
+          >
+            {label}
+          </button>
         ))}
-      </ol>
+      </nav>
       <div className="account">
-        <button type="button" className="button secondary" onClick={onMarketClick}>
-          Marketplace
-        </button>
-        {auth.status === 'authenticated' && auth.user ? (
-          <>
-            <span className="muted hint">{auth.user.displayName}</span>
-            <button type="button" className="button secondary" onClick={onMyListingsClick}>
-              My listings
-            </button>
-            <button type="button" className="button secondary" onClick={onLogout}>
-              Log out
-            </button>
-          </>
+        {auth.status === 'authenticated' ? (
+          <button type="button" className="button secondary" onClick={onLogout}>
+            Log out
+          </button>
         ) : auth.status === 'anonymous' ? (
-          <button type="button" className="button secondary" onClick={onAccountClick}>
+          <button type="button" className="button secondary" onClick={onLogin}>
             Log in
           </button>
         ) : null}

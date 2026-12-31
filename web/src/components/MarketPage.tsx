@@ -3,10 +3,6 @@ import { ApiError, getListing, listMarket, listingPhotoUrl } from '../api/client
 import type { Category, Listing, MarketListResponse, MarketSort } from '../api/types'
 import { formatBaht } from '../lib/format'
 
-interface Props {
-  onClose: () => void
-}
-
 const CATEGORY_LABELS: Record<Category, string> = {
   phone: 'Phone',
   camera: 'Camera',
@@ -35,7 +31,7 @@ type DetailState =
   | { status: 'error'; message: string }
   | { status: 'ready'; listing: Listing }
 
-export function MarketPage({ onClose }: Props) {
+export function MarketPage() {
   // The search box's text as the user types it; only copied into `filters.q` on submit, so
   // typing alone doesn't re-run the search.
   const [qInput, setQInput] = useState('')
@@ -124,9 +120,6 @@ export function MarketPage({ onClose }: Props) {
 
   return (
     <div className="upload market">
-      <button type="button" className="button secondary back" onClick={onClose}>
-        Back
-      </button>
       <h1>Marketplace</h1>
       <form className="market-filters" onSubmit={handleSearchSubmit}>
         <input

@@ -30,10 +30,13 @@ test('upload, review, confirm, copy and start again', async ({ page, request, co
     const { pathname } = new URL(r.url())
     // Not "includes": the dev server also serves source files under /src/api/.
     // /api/auth/ is excluded: the app checks for a session on every load, unrelated to this flow.
-    if (pathname.startsWith('/api/') && !pathname.startsWith('/api/auth/')) sent.push(r.method())
+    // The marketplace is the landing page, so its search is left out as well.
+    const unrelated = pathname.startsWith('/api/auth/') || pathname === '/api/market'
+    if (pathname.startsWith('/api/') && !unrelated) sent.push(r.method())
   })
 
   await page.goto('/')
+  await page.getByRole('button', { name: 'Sell', exact: true }).click()
   await page.getByLabel('Choose a photo').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: testPhoto() })
   await expect(page.getByRole('img', { name: 'Preview of the selected photo' })).toBeVisible()
   await page.getByRole('button', { name: 'Analyze photo' }).click()

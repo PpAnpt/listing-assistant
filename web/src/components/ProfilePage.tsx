@@ -5,7 +5,7 @@ import { formatBaht } from '../lib/format'
 import { SellPanel } from './SellPanel'
 
 interface Props {
-  onClose: () => void
+  displayName: string
 }
 
 type State =
@@ -19,7 +19,7 @@ const STATUS_BADGES: Record<MarketStatus, { label: string; className: string }> 
   unpublished: { label: 'Not published', className: 'badge unknown' },
 }
 
-export function MyListingsPage({ onClose }: Props) {
+export function ProfilePage({ displayName }: Props) {
   const [state, setState] = useState<State>({ status: 'loading' })
 
   useEffect(() => {
@@ -47,10 +47,8 @@ export function MyListingsPage({ onClose }: Props) {
 
   return (
     <div className="upload my-page">
-      <button type="button" className="button secondary back" onClick={onClose}>
-        Back
-      </button>
-      <h1>My listings</h1>
+      <h1>{displayName}</h1>
+      <h2>Your listings</h2>
       {state.status === 'loading' && <p className="muted">Loading…</p>}
       {state.status === 'error' && <p role="alert">{state.message}</p>}
       {state.status === 'ready' && state.listings.length === 0 && (
