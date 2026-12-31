@@ -66,6 +66,97 @@ html {
   font-weight: 700;
 }
 
+.market {
+  max-width: 72rem;
+}
+
+.market-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.market-filters input[type='search'] {
+  flex: 1 1 12rem;
+  height: 44px;
+  padding: 0 0.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.market-filters select {
+  height: 44px;
+  padding: 0 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+}
+
+.market-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.market-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.375rem;
+  width: 100%;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.market-card img,
+.market-card-no-photo {
+  width: 100%;
+  height: 8rem;
+  border-radius: 12px;
+  object-fit: cover;
+  background: var(--bg);
+}
+
+.market-card-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.market-price {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.market-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+
+.market-detail-photo {
+  max-width: 100%;
+  max-height: 24rem;
+  border-radius: 12px;
+}
+
 .sell-panel {
   display: grid;
   gap: 0.75rem;
@@ -306,6 +397,36 @@ input:focus-visible + .button {
   flex-direction: column;
   align-items: center;
   gap: 0.75rem;
+}
+
+/* Adds to the card's gap, so the main button sits 24px below the password field. */
+.auth-card .auth-submit {
+  margin-top: 0.75rem;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .link-button:enabled:hover {
+    text-decoration: underline;
+  }
+}
+
+.link-button:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.link-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .photo-frame {

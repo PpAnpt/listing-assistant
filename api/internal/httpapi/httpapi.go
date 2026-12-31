@@ -15,6 +15,7 @@ import (
 	"listing-assistant/api/internal/ai"
 	"listing-assistant/api/internal/auth"
 	"listing-assistant/api/internal/listing"
+	"listing-assistant/api/internal/market"
 	"listing-assistant/api/internal/photo"
 	"listing-assistant/api/internal/rules"
 	"listing-assistant/api/internal/store"
@@ -42,11 +43,12 @@ type DataStore interface {
 	GetListing(ctx context.Context, id string) (*listing.Listing, error)
 	ConfirmListing(ctx context.Context, id string, secondsSpent int, actions []listing.ConfirmAction, requesterID *string) (title, description string, err error)
 
-	GetListingPhoto(ctx context.Context, id string) (data []byte, contentType string, ownerID *string, err error)
+	GetListingPhoto(ctx context.Context, id string) (data []byte, contentType string, ownerID *string, marketStatus string, err error)
 	PublishListing(ctx context.Context, id, requesterID string, priceBaht int) (*listing.Listing, error)
 	SetListingPrice(ctx context.Context, id, requesterID string, priceBaht int) (*listing.Listing, error)
 	SetListingMarketStatus(ctx context.Context, id, requesterID, newStatus string) (*listing.Listing, error)
 	ListOwnerListings(ctx context.Context, ownerID string) ([]listing.Listing, error)
+	ListMarketListings(ctx context.Context, keyword, category string, sortOrder market.Sort, page int) (results []listing.Listing, total int, err error)
 
 	CreateUser(ctx context.Context, email, passwordHash, displayName, role string) (*auth.User, error)
 	VerifyLogin(ctx context.Context, email, password string) (*auth.User, error)
@@ -78,6 +80,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/listings/{id}/hide", s.handleHideListing)
 	mux.HandleFunc("POST /api/listings/{id}/show", s.handleShowListing)
 	mux.HandleFunc("GET /api/me/listings", s.handleMyListings)
+	mux.HandleFunc("GET /api/market", s.handleListMarket)
 	mux.HandleFunc("POST /api/auth/register", s.handleRegister)
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
@@ -264,14 +267,21 @@ func (s *Server) handleGetListing(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// An anonymous (ownerless) listing stays open to anyone, matching v1. An owned listing is
-	// reported as not_found to anyone but its owner, so a stranger can't tell it exists.
+	// visible to its owner always, and to everyone else only once published (the public
+	// marketplace detail page); otherwise it's reported as not_found, so a stranger can't tell
+	// an unpublished or hidden listing exists.
 	user, _ := s.currentUser(r)
 	if l.OwnerID != nil {
-		if user == nil || user.ID != *l.OwnerID {
+		l.IsOwner = user != nil && user.ID == *l.OwnerID
+		if !l.IsOwner && l.MarketStatus != listing.MarketPublished {
 			writeError(w, http.StatusNotFound, "not_found", "listing not found")
 			return
 		}
-		l.IsOwner = true
+		// Claims hold what the seller rejected and the AI's evidence. Buyers only get what
+		// the seller confirmed: the title and description.
+		if !l.IsOwner {
+			l.Claims = []listing.Claim{}
+		}
 	}
 
 	writeJSON(w, http.StatusOK, l)

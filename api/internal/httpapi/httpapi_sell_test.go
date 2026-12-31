@@ -102,7 +102,12 @@ func TestHandleCreateDraft_AnonymousStillWorksWithoutStoringPhoto(t *testing.T) 
 
 func ownedListing(ownerID string) *listing.Listing {
 	id := ownerID
-	return &listing.Listing{ID: validUUID, Status: "confirmed", OwnerID: &id}
+	return &listing.Listing{ID: validUUID, Status: "confirmed", OwnerID: &id, MarketStatus: listing.MarketUnpublished}
+}
+
+func publishedListing(ownerID string) *listing.Listing {
+	id := ownerID
+	return &listing.Listing{ID: validUUID, Status: "confirmed", OwnerID: &id, MarketStatus: listing.MarketPublished}
 }
 
 func TestHandleGetListing_OwnerOnly(t *testing.T) {
@@ -170,6 +175,38 @@ func TestHandleGetListing_OwnerOnly(t *testing.T) {
 			t.Error("expected isOwner=true for the owner")
 		}
 	})
+
+	t.Run("a published listing is visible to a stranger and to anonymous", func(t *testing.T) {
+		for _, withCookie := range []bool{false, true} {
+			st := &fakeStore{
+				getFn: func(ctx context.Context, id string) (*listing.Listing, error) {
+					return publishedListing("user-1"), nil
+				},
+				getSessionFn: func(ctx context.Context, token string) (*auth.User, error) {
+					return &auth.User{ID: "user-2"}, nil
+				},
+			}
+			s := NewServer(st, &fakeAnalyzer{}, "mock", "")
+
+			req := httptest.NewRequest(http.MethodGet, "/api/listings/"+validUUID, nil)
+			if withCookie {
+				req = withSession(req, "tok")
+			}
+			rec := httptest.NewRecorder()
+			s.Routes().ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("withCookie=%v: status = %d, want 200, body=%s", withCookie, rec.Code, rec.Body.String())
+			}
+			var got listing.Listing
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if got.IsOwner {
+				t.Errorf("withCookie=%v: expected isOwner=false for a non-owner", withCookie)
+			}
+		}
+	})
 }
 
 // ---- GET /api/listings/{id}/photo, ownership ----
@@ -178,8 +215,8 @@ func TestHandleGetListingPhoto_OwnerOnly(t *testing.T) {
 	ownerID := "user-1"
 	newFakeStore := func(sessionUser string) *fakeStore {
 		return &fakeStore{
-			getListingPhotoFn: func(ctx context.Context, id string) ([]byte, string, *string, error) {
-				return []byte("jpeg-bytes"), "image/jpeg", &ownerID, nil
+			getListingPhotoFn: func(ctx context.Context, id string) ([]byte, string, *string, string, error) {
+				return []byte("jpeg-bytes"), "image/jpeg", &ownerID, listing.MarketUnpublished, nil
 			},
 			getSessionFn: func(ctx context.Context, token string) (*auth.User, error) {
 				return &auth.User{ID: sessionUser}, nil
@@ -212,6 +249,22 @@ func TestHandleGetListingPhoto_OwnerOnly(t *testing.T) {
 		}
 		if ct := rec.Header().Get("Content-Type"); ct != "image/jpeg" {
 			t.Errorf("Content-Type = %q", ct)
+		}
+	})
+
+	t.Run("a published listing's photo is visible to anyone", func(t *testing.T) {
+		st := &fakeStore{
+			getListingPhotoFn: func(ctx context.Context, id string) ([]byte, string, *string, string, error) {
+				return []byte("jpeg-bytes"), "image/jpeg", &ownerID, listing.MarketPublished, nil
+			},
+		}
+		s := NewServer(st, &fakeAnalyzer{}, "mock", "")
+		req := httptest.NewRequest(http.MethodGet, "/api/listings/"+validUUID+"/photo", nil)
+		rec := httptest.NewRecorder()
+		s.Routes().ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
 		}
 	})
 }

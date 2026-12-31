@@ -19,7 +19,7 @@ func (s *Server) handleGetListingPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data, contentType, ownerID, err := s.Store.GetListingPhoto(r.Context(), id)
+	data, contentType, ownerID, marketStatus, err := s.Store.GetListingPhoto(r.Context(), id)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "not_found", "listing not found")
@@ -30,8 +30,10 @@ func (s *Server) handleGetListingPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Same visibility rule as GET /api/listings/{id}: owner always, everyone else only once published.
 	user, _ := s.currentUser(r)
-	if ownerID == nil || user == nil || user.ID != *ownerID {
+	isOwner := ownerID != nil && user != nil && user.ID == *ownerID
+	if !isOwner && marketStatus != listing.MarketPublished {
 		writeError(w, http.StatusNotFound, "not_found", "listing not found")
 		return
 	}

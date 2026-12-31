@@ -2,6 +2,7 @@ import { useEffect, useReducer, useState } from 'react'
 import { logout, me } from './api/client'
 import { AuthPanel } from './components/AuthPanel'
 import { Header } from './components/Header'
+import { MarketPage } from './components/MarketPage'
 import { MyListingsPage } from './components/MyListingsPage'
 import { ResultPage } from './components/ResultPage'
 import { ReviewPage } from './components/ReviewPage'
@@ -16,6 +17,7 @@ export default function App() {
   const [auth, setAuth] = useState<AuthState>(initialAuthState)
   const [showAuthPanel, setShowAuthPanel] = useState(false)
   const [showMyListings, setShowMyListings] = useState(false)
+  const [showMarket, setShowMarket] = useState(false)
 
   // Checks for an existing session once, on load.
   useEffect(() => {
@@ -41,7 +43,7 @@ export default function App() {
   // Each page starts at the top, even after scrolling down a long review.
   useEffect(() => {
     window.scrollTo(0, 0)
-  }, [view, showAuthPanel, showMyListings])
+  }, [view, showAuthPanel, showMyListings, showMarket])
 
   return (
     <>
@@ -53,6 +55,7 @@ export default function App() {
         onAccountClick={() => setShowAuthPanel(true)}
         onLogout={handleLogout}
         onMyListingsClick={() => setShowMyListings(true)}
+        onMarketClick={() => setShowMarket(true)}
       />
       <main>
         {showAuthPanel ? (
@@ -65,6 +68,8 @@ export default function App() {
           />
         ) : showMyListings ? (
           <MyListingsPage onClose={() => setShowMyListings(false)} />
+        ) : showMarket ? (
+          <MarketPage onClose={() => setShowMarket(false)} />
         ) : view === 'copy' && result ? (
           <ResultPage
             result={result}

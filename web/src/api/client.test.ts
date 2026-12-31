@@ -5,6 +5,7 @@ import {
   getListing,
   hideListing,
   listingPhotoUrl,
+  listMarket,
   login,
   logout,
   me,
@@ -237,5 +238,26 @@ describe('myListings', () => {
     const got = await myListings()
     expect(got).toHaveLength(1)
     expect(got[0]).toMatchObject({ id: 'abc' })
+  })
+})
+
+describe('listMarket', () => {
+  it('builds the query string, omitting unset fields', async () => {
+    const fetchMock = respond('{"listings":[],"page":1,"pageSize":20,"totalCount":0}', 200)
+    await listMarket({ q: 'phone', sort: 'price', page: 2 })
+
+    const [path] = fetchMock.mock.calls[0]
+    const url = new URL(path as string, 'http://localhost')
+    expect(url.pathname).toBe('/api/market')
+    expect(url.searchParams.get('q')).toBe('phone')
+    expect(url.searchParams.get('sort')).toBe('price')
+    expect(url.searchParams.get('page')).toBe('2')
+    expect(url.searchParams.has('category')).toBe(false)
+  })
+
+  it('requests a bare path with no filters', async () => {
+    const fetchMock = respond('{"listings":[],"page":1,"pageSize":20,"totalCount":0}', 200)
+    await listMarket()
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/market')
   })
 })
